@@ -165,3 +165,27 @@ curl -fsS 'http://127.0.0.1:8080/v1/suggest?prefix=ObjectOut&limit=5'
 ```
 
 На семи контрольных префиксах пилота ожидаемый заголовок или тег попал в первые пять вариантов. Этот показатель проверяет автодополнение, для поиска сохраняются отдельные метрики.
+
+## Векторный индекс E5
+
+Модель и словарь зависимостей хранятся локально. Подойдёт официальный `model.onnx`. Если процессор поддерживает AVX-512 VNNI, для CPU можно использовать меньший INT8-вариант, как в замере ниже. Используйте одинаковый файл для расчёта корпуса и обработки запросов. [Карточка модели](https://huggingface.co/intfloat/multilingual-e5-small) · [ONNX-файлы](https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx)
+
+```bash
+uv venv data/tools/vector
+uv pip install --python data/tools/vector/bin/python -r scripts/requirements-vector.txt
+mkdir -p data/models/e5
+e5_url=https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx
+e5_onnx=model_qint8_avx512_vnni.onnx
+for file in tokenizer.json "$e5_onnx"; do
+  curl -fLSs "$e5_url/$file" -o "data/models/e5/$file.part" &&
+  mv "data/models/e5/$file.part" "data/models/e5/$file" || exit 1
+done
+data/tools/vector/bin/python scripts/e5.py --model-dir data/models/e5 --onnx "$e5_onnx" \
+  build data/pilot/articles.jsonl data/pilot/vectors.jsonl
+sbt 'cli/run index data/pilot/articles.jsonl data/pilot/index-vector --lemmas data/pilot/lemmas.tsv --vectors data/pilot/vectors.jsonl'
+data/tools/vector/bin/python scripts/e5.py --model-dir data/models/e5 --onnx "$e5_onnx" serve --port 18760
+```
+
+Для машин без соответствующего расширения процессора установите `e5_onnx=model.onnx` перед загрузкой. Локальный сервис предоставляет `GET /v1/health` и `POST /v1/embed` с JSON `{"text":"запрос"}`. Он возвращает отпечаток модели и нормированный вектор запроса. Архив содержит SHA-256 корпуса, тот же отпечаток модели и исходные диапазоны фрагментов. При индексации каждый вектор и каждый диапазон проверяются, затем чанки сохраняются с cosine-сходством.
+
+На пилоте из 52 статей INT8-модель построила 1 283 нормированных вектора размерности 384. Максимальный размер чанка вместе с заголовком и модельными токенами составил 224 токена. Замер с двумя потоками ONNX и пакетом из восьми чанков дал 52,74 с на обработку, пик RSS 1 738 500 КиБ. Повторный прогон за 2,62 с использовал кеш для всех чанков и дал тот же SHA-256. Итоговый индекс занимает около 14 МиБ.

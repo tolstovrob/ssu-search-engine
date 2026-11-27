@@ -22,14 +22,19 @@ object IndexBuilder:
     config
 
   /** Publishes the complete generation at a new path. Existing readers keep their index. */
-  def build(source: Path, destination: Path, lemmaDictionary: Option[Path] = None): Int =
+  def build(
+      source: Path, destination: Path,
+      lemmaDictionary: Option[Path] = None, vectorArchive: Option[Path] = None
+  ): Int =
     val target = destination.toAbsolutePath.normalize()
     require(Files.notExists(target), s"Каталог индекса уже существует: $target")
     val parent = Files.createDirectories(target.getParent)
     val building = Files.createTempDirectory(parent, ".habr-index-")
     try
       lemmaDictionary.foreach(path => Files.copy(path, building.resolve(Lemmas.Dictionary)))
-      val count = write(source, building, Lemmas.load(building))
+      val count = VectorArchive.use(vectorArchive, source) { vectors =>
+        write(source, building, Lemmas.load(building), vectors)
+      }
       Files.move(building, target, StandardCopyOption.ATOMIC_MOVE)
       count
     finally
@@ -38,7 +43,9 @@ object IndexBuilder:
           paths.sorted(java.util.Comparator.reverseOrder()).forEach(path => Files.delete(path))
         }
 
-  private def write(source: Path, target: Path, lemmas: Option[Map[String, String]]): Int =
+  private def write(
+      source: Path, target: Path, lemmas: Option[Map[String, String]], vectors: Option[VectorArchive]
+  ): Int =
     val facets = facetsConfig()
     Using.Manager { use =>
       val analyzer = use(Lemmas.wrap(CodeSearch.analyzer(indexing = true), lemmas))
@@ -51,7 +58,9 @@ object IndexBuilder:
       val count = Corpus.read(source) { articles =>
         articles.foldLeft(0) { (count, article) =>
           require(seen.add(article.id), s"Повторяющийся ID статьи: ${article.id}")
-          val block = article.passages.map(passageDocument(article.id, _)) :+ facets.build(articleDocument(article, lemmas.nonEmpty))
+          val passages = article.passages.map(passageDocument(article.id, _))
+          val chunks = vectors.map(_.documents(article)).getOrElse(Vector.empty)
+          val block = (passages ++ chunks) :+ facets.build(articleDocument(article, lemmas.nonEmpty))
           writer.addDocuments(block.asJava)
           expansions.observe(article)
           suggestions.observe(article)
@@ -59,6 +68,7 @@ object IndexBuilder:
         }
       }
       require(count > 0, "В корпусе нет статей")
+      vectors.foreach(_.finish(target))
       writer.commit()
       expansions.save(target)
       suggestions.save(directory)

@@ -11,11 +11,12 @@ object Main:
     try
       args.toList match
         case "index" :: source :: output :: options =>
-          val lemmas = options match
-            case Nil => None
-            case "--lemmas" :: path :: Nil => Some(Path.of(path))
-            case _ => throw new IllegalArgumentException("Ожидается --lemmas <словарь>")
-          val count = IndexBuilder.build(Path.of(source), Path.of(output), lemmas)
+          val flags = options.grouped(2).map {
+            case List(key @ ("--lemmas" | "--vectors"), path) => key -> Path.of(path)
+            case _ => throw new IllegalArgumentException("Ожидаются --lemmas <словарь> и/или --vectors <архив>")
+          }.toMap
+          require(flags.size * 2 == options.size, "Каждый параметр можно указать только один раз")
+          val count = IndexBuilder.build(Path.of(source), Path.of(output), flags.get("--lemmas"), flags.get("--vectors"))
           println(s"Проиндексировано статей: $count")
         case "search" :: directory :: words if words.nonEmpty =>
           Using.resource(SearchIndex.open(Path.of(directory))) { index =>
