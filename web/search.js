@@ -205,6 +205,27 @@ async function search() {
   }
 }
 
+const suggested = byId('query-suggestions');
+let suggestionTimer;
+let suggestionVersion = 0;
+query.addEventListener('input', () => {
+  const prefix = query.value.trim();
+  const request = ++suggestionVersion;
+  clearTimeout(suggestionTimer);
+  suggested.replaceChildren();
+  if (prefix.length < 2 || prefix.length > 128) return;
+  suggestionTimer = setTimeout(async () => {
+    try {
+      const response = await api(`/v1/suggest?${new URLSearchParams({ prefix })}`);
+      if (request === suggestionVersion) {
+        suggested.replaceChildren(...response.suggestions.map(value => new Option(value, value)));
+      }
+    } catch {
+      if (request === suggestionVersion) suggested.replaceChildren();
+    }
+  }, 140);
+});
+
 byId('search').addEventListener('submit', (event) => {
   event.preventDefault();
   search();

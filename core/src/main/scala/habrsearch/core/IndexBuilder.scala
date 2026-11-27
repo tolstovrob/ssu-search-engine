@@ -47,18 +47,21 @@ object IndexBuilder:
       val writer = use(new IndexWriter(directory, config))
       val seen = scala.collection.mutable.HashSet.empty[String]
       val expansions = new QueryExpansion.Collector
+      val suggestions = new Suggestions.Collector
       val count = Corpus.read(source) { articles =>
         articles.foldLeft(0) { (count, article) =>
           require(seen.add(article.id), s"Повторяющийся ID статьи: ${article.id}")
           val block = article.passages.map(passageDocument(article.id, _)) :+ facets.build(articleDocument(article, lemmas.nonEmpty))
           writer.addDocuments(block.asJava)
           expansions.observe(article)
+          suggestions.observe(article)
           count + 1
         }
       }
       require(count > 0, "В корпусе нет статей")
       writer.commit()
       expansions.save(target)
+      suggestions.save(directory)
       count
     }.get
 

@@ -96,6 +96,10 @@ object Main:
               exchange.sendResponseHeaders(200, bytes.length)
               exchange.getResponseBody.write(bytes)
           }
+        case ("GET", List("", "v1", "suggest")) =>
+          val prefix = param(exchange, "prefix").getOrElse("")
+          val limit = param(exchange, "limit").map(_.toInt).getOrElse(8)
+          send(200, Json.obj("suggestions" -> index.suggest(prefix, limit).asJson))
         case ("GET", List("", "v1", "health")) =>
           send(200, Json.obj("status" -> "ok".asJson, "snapshot" -> snapshot.asJson))
         case ("GET", List("", "v1", "eval", "next")) =>

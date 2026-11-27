@@ -62,7 +62,8 @@ final class SearchIndex private (
     directory: FSDirectory,
     reader: DirectoryReader,
     aliases: Map[String, Vector[String]],
-    lemmas: Option[Map[String, String]]
+    lemmas: Option[Map[String, String]],
+    suggestions: Option[Suggestions]
 ) extends AutoCloseable:
   private val searcher = new IndexSearcher(reader)
   searcher.setSimilarity(new BM25Similarity())
@@ -141,6 +142,12 @@ final class SearchIndex private (
       .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
     searcher.search(selector, 1).scoreDocs.headOption
       .map(found => searcher.explain(buildQuery(text, filters, false, expanded(text, mode), mode), found.doc).toString)
+
+  def suggest(prefix: String, limit: Int = 8): Vector[String] =
+    val text = prefix.strip()
+    require(text.length <= 128, "Префикс длиннее 128 символов")
+    require(limit >= 1 && limit <= 8, "Лимит подсказок должен быть от 1 до 8")
+    suggestions.map(_.complete(text, limit)).getOrElse(Vector.empty)
 
   def document(id: String, offset: Int): Option[DocumentSummary] =
     require(offset >= 0 && offset <= 10000, "Некорректное смещение")
@@ -280,6 +287,7 @@ final class SearchIndex private (
       use(reader)
       use(analyzer)
       use(synonymAnalyzer)
+      suggestions.foreach(value => use(value))
     }.get
 
 object SearchIndex:
@@ -288,7 +296,21 @@ object SearchIndex:
     try
       val aliases = QueryExpansion.load(path)
       val dictionary = Lemmas.load(path)
-      new SearchIndex(directory, DirectoryReader.open(directory), aliases, dictionary)
+      val reader = DirectoryReader.open(directory)
+      try
+        val suggestions = new Suggestions(directory)
+        try
+          val loaded = suggestions.load()
+          if !loaded then suggestions.close()
+          new SearchIndex(directory, reader, aliases, dictionary, Option.when(loaded)(suggestions))
+        catch
+          case error: Exception =>
+            suggestions.close()
+            throw error
+      catch
+        case error: Exception =>
+          reader.close()
+          throw error
     catch
       case error: Exception =>
         directory.close()

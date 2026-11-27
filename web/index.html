@@ -30,7 +30,8 @@
       <h1>Поиск по статьям</h1>
       <form id="search" role="search">
         <label for="query" class="visually-hidden">Поисковый запрос</label>
-        <input type="search" id="query" name="q" placeholder="Например, утечки памяти Java" maxlength="512" autocomplete="off">
+        <input type="search" id="query" name="q" placeholder="Например, утечки памяти Java" maxlength="512" autocomplete="off" list="query-suggestions">
+        <datalist id="query-suggestions"></datalist>
         <button type="submit" class="primary">Найти</button>
       </form>
       <div class="query-options">
