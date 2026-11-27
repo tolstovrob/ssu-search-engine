@@ -1,7 +1,7 @@
 package habrsearch.api
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
-import habrsearch.core.{SearchFilters, SearchIndex}
+import habrsearch.core.{SearchFilters, SearchIndex, SearchMode}
 import io.circe.{Decoder, Json}
 import io.circe.parser.decode
 import io.circe.syntax.*
@@ -19,7 +19,7 @@ final case class SearchRequest(
     query: Option[String], limit: Option[Int], filters: Option[SearchFilters], mode: Option[String]
 ) derives Decoder
 
-final case class ExplainRequest(query: String, id: String, filters: Option[SearchFilters]) derives Decoder
+final case class ExplainRequest(query: String, id: String, filters: Option[SearchFilters], mode: Option[String]) derives Decoder
 
 object Main:
   def main(args: Array[String]): Unit =
@@ -113,25 +113,25 @@ object Main:
           }
         case ("POST", List("", "v1", route @ ("search" | "filter"))) =>
           val request = read[SearchRequest](exchange)
-          val mode = request.mode.getOrElse("bm25")
-          require(mode == "bm25", "Доступен режим bm25")
+          val mode = SearchMode.parse(request.mode.getOrElse("bm25"))
           val limit = request.limit.getOrElse(10)
           require(limit >= 1 && limit <= 20, "Лимит должен быть от 1 до 20")
           val query = request.query.getOrElse("")
           val filters = request.filters.getOrElse(SearchFilters())
           val start = System.nanoTime()
           val result = index.search(query, limit, withFacets = true, filters = filters,
-            filterOnly = route == "filter" && query.isBlank)
+            filterOnly = route == "filter" && query.isBlank, mode = mode)
           val millis = (System.nanoTime() - start) / 1e6
-          val envelope = Json.obj("request_id" -> id.asJson, "snapshot" -> snapshot.asJson, "mode" -> mode.asJson,
+          val envelope = Json.obj("request_id" -> id.asJson, "snapshot" -> snapshot.asJson, "mode" -> mode.id.asJson,
             "applied_filters" -> filters.asJson, "timings_ms" -> Json.obj("search" -> millis.asJson),
-            "facets" -> result.facets.asJson)
+            "facets" -> result.facets.asJson, "expansions" -> result.expansions.asJson)
           val response = result.hits.inits.map(hits => envelope.deepMerge(Json.obj("hits" -> hits.asJson)))
             .find(_.noSpaces.getBytes(UTF_8).length <= 65536)
           response.fold(error(413, "Выдача превышает допустимый размер"))(send(200, _))
         case ("POST", List("", "v1", "explain")) =>
           val request = read[ExplainRequest](exchange)
-          found(index.explain(request.query, request.id, request.filters.getOrElse(SearchFilters()))
+          found(index.explain(request.query, request.id, request.filters.getOrElse(SearchFilters()),
+            SearchMode.parse(request.mode.getOrElse("bm25")))
             .map(value => Json.obj("explanation" -> value.take(1800).asJson)))
         case ("GET", List("", "v1", "documents", article)) =>
           val start = offset(exchange)

@@ -1,6 +1,6 @@
 package habrsearch.eval
 
-import habrsearch.core.SearchIndex
+import habrsearch.core.{SearchIndex, SearchMode}
 import io.circe.{Decoder, Encoder}
 import io.circe.parser.decode
 import io.circe.syntax.*
@@ -23,14 +23,15 @@ final case class Metrics(
 object Main:
   def main(args: Array[String]): Unit =
     try args.toList match
-      case "run" :: index :: queries :: output :: Nil =>
+      case "run" :: index :: queries :: output :: modes if modes.size <= 1 =>
+        val mode = SearchMode.parse(modes.headOption.getOrElse("bm25"))
         val specs = read[QuerySpec](queries)
         require(specs.nonEmpty && specs.map(_.id).distinct.size == specs.size, "Ожидаются уникальные ID запросов")
         Using.resource(SearchIndex.open(Path.of(index))) { search =>
-          specs.take(10).foreach(spec => search.search(spec.query, 50))
+          specs.take(10).foreach(spec => search.search(spec.query, 50, mode = mode))
           val rows = specs.map { spec =>
             val start = System.nanoTime()
-            val docs = search.search(spec.query, 50).hits.map(_.id)
+            val docs = search.search(spec.query, 50, mode = mode).hits.map(_.id)
             Run(spec.id, docs, (System.nanoTime() - start) / 1e6)
           }
           write(output, rows)
@@ -45,7 +46,7 @@ object Main:
       case "score" :: queries :: qrels :: file :: Nil =>
         println(report(read[QuerySpec](queries), read[Judgment](qrels), read[Run](file))("splits").asJson.spaces2)
       case _ => throw new IllegalArgumentException(
-        "Команды: run <индекс> <запросы> <выход>; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>"
+        "Команды: run <индекс> <запросы> <выход> [режим]; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>"
       )
     catch
       case NonFatal(error) =>

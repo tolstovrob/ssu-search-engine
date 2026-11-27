@@ -148,3 +148,7 @@ dialog::backdrop { background: #13141666; }
   .bar { height: auto; min-height: 48px; flex-wrap: wrap; padding-block: 6px; }
   .app-nav { order: 5; width: 100%; margin: 0; }
 }
+
+.query-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.query-options label, #expansions { color: var(--muted); }
+.query-options select { min-height: 32px; border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }

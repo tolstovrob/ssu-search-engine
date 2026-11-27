@@ -2,6 +2,7 @@ package habrsearch.core
 
 import io.circe.Encoder
 import org.apache.lucene.analysis.ru.RussianAnalyzer
+import org.apache.lucene.analysis.tokenattributes.CharTermAttribute
 import org.apache.lucene.facet.{FacetsCollector, FacetsCollectorManager}
 import org.apache.lucene.facet.sortedset.{DefaultSortedSetDocValuesReaderState, SortedSetDocValuesFacetCounts}
 import org.apache.lucene.document.LongPoint
@@ -24,7 +25,9 @@ final case class SearchHit(
 
 final case class FacetValue(value: String, count: Int) derives Encoder.AsObject
 
-final case class SearchResponse(hits: Vector[SearchHit], facets: Map[String, Vector[FacetValue]])
+final case class SearchResponse(
+    hits: Vector[SearchHit], facets: Map[String, Vector[FacetValue]], expansions: Vector[Expansion] = Vector.empty
+)
     derives Encoder.AsObject
 
 final case class SearchFilters(
@@ -57,7 +60,8 @@ final case class PassageExcerpt(
 
 final class SearchIndex private (
     directory: FSDirectory,
-    reader: DirectoryReader
+    reader: DirectoryReader,
+    aliases: Map[String, Vector[String]]
 ) extends AutoCloseable:
   private val searcher = new IndexSearcher(reader)
   searcher.setSimilarity(new BM25Similarity())
@@ -74,11 +78,12 @@ final class SearchIndex private (
 
   def search(
       text: String, limit: Int = 10, withFacets: Boolean = false,
-      filters: SearchFilters = SearchFilters(), filterOnly: Boolean = false
+      filters: SearchFilters = SearchFilters(), filterOnly: Boolean = false, mode: SearchMode = SearchMode.Baseline
   ): SearchResponse =
     require(text.length <= 512, "Запрос длиннее 512 символов")
     require(limit >= 1 && limit <= 100, "Лимит должен быть от 1 до 100")
-    val query = buildQuery(text, filters, filterOnly)
+    val expansions = if filterOnly then Vector.empty else expanded(text, mode)
+    val query = buildQuery(text, filters, filterOnly, expansions)
     val dateOrder = new Sort(new SortField("published_millis", SortField.Type.LONG, true), SortField.FIELD_DOC)
     val (top, facets) =
       if withFacets then
@@ -104,15 +109,17 @@ final class SearchIndex private (
         Option(document.getField("rating")).map(_.numericValue().longValue()), matchDoc.score
       )
     }.toVector
-    SearchResponse(hits, facets)
+    SearchResponse(hits, facets, expansions)
 
-  def explain(text: String, id: String, filters: SearchFilters = SearchFilters()): Option[String] =
+  def explain(
+      text: String, id: String, filters: SearchFilters = SearchFilters(), mode: SearchMode = SearchMode.Baseline
+  ): Option[String] =
     require(text.length <= 512, "Запрос длиннее 512 символов")
     val selector = new BooleanQuery.Builder()
       .add(articles, BooleanClause.Occur.FILTER)
       .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
     searcher.search(selector, 1).scoreDocs.headOption
-      .map(found => searcher.explain(buildQuery(text, filters, false), found.doc).toString)
+      .map(found => searcher.explain(buildQuery(text, filters, false, expanded(text, mode)), found.doc).toString)
 
   def document(id: String, offset: Int): Option[DocumentSummary] =
     require(offset >= 0 && offset <= 10000, "Некорректное смещение")
@@ -157,12 +164,35 @@ final class SearchIndex private (
     new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
       .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
 
-  private def buildQuery(text: String, filters: SearchFilters, filterOnly: Boolean): Query =
+  private def expanded(text: String, mode: SearchMode): Vector[Expansion] =
+    val found = scala.collection.mutable.Map.empty[String, Boolean]
+    def exists(text: String): Boolean = found.getOrElseUpdate(text,
+      Using.resource(analyzer.tokenStream("body", text)) { stream =>
+        val token = stream.addAttribute(classOf[CharTermAttribute])
+        stream.reset()
+        val terms = Vector.newBuilder[String]
+        while stream.incrementToken() do terms += token.toString
+        stream.end()
+        val analyzed = terms.result()
+        analyzed.size == 1 && (reader.docFreq(new Term("title", analyzed.head)) > 0 ||
+          reader.docFreq(new Term("body", analyzed.head)) > 0)
+      })
+    QueryExpansion.variants(text, mode, aliases, exists)
+
+  private def buildQuery(
+      text: String, filters: SearchFilters, filterOnly: Boolean, expansions: Vector[Expansion]
+  ): Query =
     val matches = new BooleanQuery.Builder()
     Option(analyzerQueries.createBooleanQuery("title", text))
       .foreach(query => matches.add(new BoostQuery(query, 2f), BooleanClause.Occur.SHOULD))
     Option(analyzerQueries.createBooleanQuery("body", text))
       .foreach(matches.add(_, BooleanClause.Occur.SHOULD))
+    for alternative <- expansions do
+      for field <- Vector("title", "body") do
+        Option(analyzerQueries.createBooleanQuery(field, alternative.to)).foreach { matching =>
+          val weight = if field == "title" then 1.10f else 0.55f
+          matches.add(new BoostQuery(matching, weight), BooleanClause.Occur.SHOULD)
+        }
     val query = new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
     if !filterOnly then query.add(matches.build(), BooleanClause.Occur.MUST)
     require(filters.hubs.size <= 10 && filters.hubs.forall(_.matches("[A-Za-z0-9_-]{1,80}")), "Некорректные хабы")
@@ -211,7 +241,9 @@ final class SearchIndex private (
 object SearchIndex:
   def open(path: Path): SearchIndex =
     val directory = FSDirectory.open(path)
-    try new SearchIndex(directory, DirectoryReader.open(directory))
+    try
+      val aliases = QueryExpansion.load(path)
+      new SearchIndex(directory, DirectoryReader.open(directory), aliases)
     catch
       case error: Exception =>
         directory.close()

@@ -33,6 +33,14 @@
         <input type="search" id="query" name="q" placeholder="Например, утечки памяти Java" maxlength="512" autocomplete="off">
         <button type="submit" class="primary">Найти</button>
       </form>
+      <div class="query-options">
+        <label for="search-mode">Режим</label>
+        <select id="search-mode">
+          <option value="bm25">BM25</option><option value="layout">Раскладка</option>
+          <option value="translit">Транслит</option><option value="lexical">Раскладка и транслит</option>
+        </select>
+        <p id="expansions" aria-live="polite"></p>
+      </div>
       <div id="chips" class="chips" aria-label="Применённые фильтры"></div>
       <div class="result-heading">
         <h2 id="results-heading">Свежие статьи</h2>

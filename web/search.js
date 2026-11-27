@@ -1,5 +1,6 @@
 const byId = (id) => document.getElementById(id);
 const query = byId('query');
+const modeSelect = byId('search-mode');
 const filterForm = byId('filters');
 const results = byId('results');
 const status = byId('status');
@@ -140,7 +141,7 @@ function showDocument(hit, offset = 0) {
   });
 }
 
-function renderHit(hit, text, activeFilters) {
+function renderHit(hit, text, activeFilters, mode) {
   const row = element('li');
   const meta = element('p', undefined, 'hit-meta');
   const published = element('time', date.format(new Date(hit.published_at)));
@@ -155,7 +156,7 @@ function renderHit(hit, text, activeFilters) {
   actions.append(button('Фрагменты', () => showDocument(hit)));
   if (text) {
     actions.append(button('Почему этот результат', () => show('Оценка BM25', async () => {
-      const value = await api('/v1/explain', { query: text, filters: activeFilters, id: hit.id });
+      const value = await api('/v1/explain', { query: text, filters: activeFilters, id: hit.id, mode });
       return [element('pre', value.explanation)];
     })));
     actions.append(element('span', `BM25 ${number.format(hit.score)}`, 'hit-score'));
@@ -167,9 +168,13 @@ function renderHit(hit, text, activeFilters) {
 async function search() {
   const version = ++requestVersion;
   const text = query.value.trim();
+  const mode = modeSelect.value;
+  const expansions = byId('expansions');
+  expansions.textContent = '';
   const activeFilters = { ...filters, hubs: [...filters.hubs] };
   const params = new URLSearchParams();
   if (text) params.set('q', text);
+  if (mode !== 'bm25') params.set('mode', mode);
   history.replaceState(null, '', params.size ? `?${params}` : '/');
   renderChips();
   byId('results-heading').textContent = text ? 'Результаты' : 'Свежие статьи';
@@ -177,12 +182,15 @@ async function search() {
   results.setAttribute('aria-busy', 'true');
   try {
     const route = text ? 'search' : 'filter';
-    const response = await api(`/v1/${route}`, { query: text, filters: activeFilters });
+    const response = await api(`/v1/${route}`, { query: text, filters: activeFilters, mode });
     if (version !== requestVersion) return;
-    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters)));
+    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters, mode)));
     renderFacets(response.facets.hubs || [], byId('hubs'), true);
     renderFacets(response.facets.tags || [], byId('tags'), false);
     byId('snapshot').textContent = response.snapshot;
+    if (response.expansions.length) {
+      expansions.textContent = response.expansions.map(({ from, to }) => `${from} → ${to}`).join(' · ');
+    }
     status.textContent = response.hits.length
       ? `Показано ${number.format(response.hits.length)} · ${number.format(response.timings_ms.search)} мс`
       : 'Совпадений нет';
@@ -213,5 +221,8 @@ byId('toggle-filters').addEventListener('click', (event) => {
   event.currentTarget.setAttribute('aria-expanded', String(expanded));
 });
 dialog.addEventListener('close', () => { dialogVersion += 1; });
-query.value = (new URLSearchParams(location.search).get('q') || '').slice(0, 512);
+const initial = new URLSearchParams(location.search);
+query.value = (initial.get('q') || '').slice(0, 512);
+if ([...modeSelect.options].some(option => option.value === initial.get('mode'))) modeSelect.value = initial.get('mode');
+modeSelect.addEventListener('change', search);
 search();
