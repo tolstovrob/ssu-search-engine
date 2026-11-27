@@ -57,6 +57,7 @@ lazy val api = project.in(file("api"))
   .dependsOn(core)
   .settings(
     name := "habr-search-api",
+    Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "web",
     Compile / run / fork := true,
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value
   )

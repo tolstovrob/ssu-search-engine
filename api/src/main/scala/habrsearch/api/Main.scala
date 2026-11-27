@@ -43,6 +43,14 @@ object Main:
       done.await()
     }
 
+  private val assets = Map(
+    "index.html" -> "text/html; charset=utf-8",
+    "search.css" -> "text/css; charset=utf-8",
+    "search.js" -> "text/javascript; charset=utf-8",
+    "plex-cyrillic.woff2" -> "font/woff2",
+    "plex-latin.woff2" -> "font/woff2"
+  )
+
   private def handle(exchange: HttpExchange, index: SearchIndex, snapshot: String, port: Int): Unit =
     val id = UUID.randomUUID().toString
     def send(status: Int, body: Json): Unit =
@@ -67,6 +75,19 @@ object Main:
       if !allowed.contains(host) || origin.exists(value => !allowed.exists(h => value == s"http://$h")) then
         error(403, "Разрешён только локальный адрес сервера")
       else (exchange.getRequestMethod, exchange.getRequestURI.getPath.split("/").toList) match
+        case ("GET", path) if path.isEmpty || (path.size == 2 && assets.contains(path.last)) =>
+          val name = path.lastOption.getOrElse("index.html")
+          Using.resource(getClass.getResourceAsStream(s"/$name")) { stream =>
+            if stream == null then error(404, "Ресурс не найден")
+            else
+              val bytes = stream.readAllBytes()
+              exchange.getResponseHeaders.set("Content-Type", assets(name))
+              exchange.getResponseHeaders.set("X-Content-Type-Options", "nosniff")
+              exchange.getResponseHeaders.set("Content-Security-Policy",
+                "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+              exchange.sendResponseHeaders(200, bytes.length)
+              exchange.getResponseBody.write(bytes)
+          }
         case ("GET", List("", "v1", "health")) =>
           send(200, Json.obj("status" -> "ok".asJson, "snapshot" -> snapshot.asJson))
         case ("POST", List("", "v1", route @ ("search" | "filter"))) =>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Поиск по Хабру</title>
+  <link rel="stylesheet" href="/search.css">
+  <script type="module" src="/search.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/" aria-label="Поиск по Хабру"><span class="symbol" aria-hidden="true">#</span> Хабр / Поиск</a>
+    <span id="snapshot" class="snapshot"></span>
+    <button type="button" id="toggle-filters" aria-controls="filter-rail" aria-expanded="false">Фильтры</button>
+  </header>
+  <div class="workspace">
+    <aside id="filter-rail" aria-labelledby="filter-heading">
+      <h2 id="filter-heading">Фильтры</h2>
+      <form id="filters">
+        <label>Дата от<input type="date" name="date_from"></label>
+        <label>Дата до<input type="date" name="date_to"></label>
+        <label>Мин. рейтинг<input type="number" name="min_rating" step="1"></label>
+        <button type="submit">Применить</button>
+      </form>
+      <section class="facets"><h3>Хабы</h3><ul id="hubs"></ul></section>
+      <section class="facets"><h3>Теги</h3><ul id="tags"></ul></section>
+    </aside>
+    <main>
+      <h1>Поиск по статьям</h1>
+      <form id="search" role="search">
+        <label for="query" class="visually-hidden">Поисковый запрос</label>
+        <input type="search" id="query" name="q" placeholder="Например, утечки памяти Java" maxlength="512" autocomplete="off">
+        <button type="submit" class="primary">Найти</button>
+      </form>
+      <div id="chips" class="chips" aria-label="Применённые фильтры"></div>
+      <div class="result-heading">
+        <h2 id="results-heading">Свежие статьи</h2>
+        <p id="status" role="status"></p>
+      </div>
+      <ol id="results" aria-labelledby="results-heading"></ol>
+      <noscript>Для поиска в браузере включите JavaScript.</noscript>
+    </main>
+  </div>
+  <dialog id="details" aria-labelledby="details-title">
+    <div class="dialog-head"><h2 id="details-title"></h2><form method="dialog"><button aria-label="Закрыть">Закрыть</button></form></div>
+    <div id="details-content"></div>
+  </dialog>
+</body>
+</html>
