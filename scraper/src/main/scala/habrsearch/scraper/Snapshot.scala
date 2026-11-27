@@ -117,7 +117,7 @@ final class Snapshot(root: Path, db: Connection):
       "pending" -> rows("pending").size.asJson,
       "jsonl_sha256" -> HexFormat.of().formatHex(digest.digest()).asJson,
       "schema_version" -> "1".asJson,
-      "parser_version" -> "1".asJson,
+      "parser_version" -> "2".asJson,
       "raw_bytes" -> rawBytes.asJson,
       "years" -> scala.collection.immutable.TreeMap.from(years).asJson,
       "hubs" -> scala.collection.immutable.TreeMap.from(hubs).asJson,

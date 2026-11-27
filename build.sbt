@@ -15,6 +15,7 @@ lazy val scraper = project.in(file("scraper"))
     libraryDependencies ++= Seq(
       "org.jsoup" % "jsoup" % "1.21.2",
       "io.circe" %% "circe-core" % "0.14.15",
+      "io.circe" %% "circe-parser" % "0.14.15",
       "com.github.crawler-commons" % "crawler-commons" % "1.4",
       "org.xerial" % "sqlite-jdbc" % "3.50.3.0",
       "org.slf4j" % "slf4j-simple" % "2.0.17" % Runtime,

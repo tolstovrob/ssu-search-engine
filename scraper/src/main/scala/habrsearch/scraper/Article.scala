@@ -1,6 +1,7 @@
 package habrsearch.scraper
 
-import io.circe.Encoder
+import io.circe.{ACursor, Encoder}
+import io.circe.parser.parse as parseJson
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
@@ -63,6 +64,7 @@ case class Article(
 ) derives Encoder.AsObject
 
 object ArticleParser:
+  private val statePrefix = "window.__PINIA_STATE__="
   private val headings = Set("h2", "h3", "h4", "h5", "h6")
   def hash(bytes: Array[Byte]): String =
     HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
@@ -94,7 +96,9 @@ object ArticleParser:
       body = passages.filter(_.kind == "prose").map(_.text).mkString("\n\n")
       _ <- Either.cond(body.length >= 1000, (), s"текста меньше 1000 знаков: ${body.length}")
     yield
-      val counter = selected(page, ".tm-article-presenter__header .reach-counter .tm-icon-counter__value")
+      val statistics = articleStatistics(page, id)
+      val viewsCounter = selected(page, ".tm-article-presenter__header .views-counter .tm-icon-counter__value")
+      def stat(key: String): Option[Long] = statistics.flatMap(_.get[Long](key).toOption)
       val hubs = page.select(".tm-publication-hub__link").asScala.toVector
         .flatMap(link => HabrUrl.hubSlug(link.attr("href"))).distinct
       val domTags = page.select("a[href^=/ru/search/][href*=target_type=posts], .tm-tags-list__link, .tags-list__link")
@@ -108,13 +112,25 @@ object ArticleParser:
         selected(page, ".tm-article-presenter__header .tm-user-info__username").map(_.text()),
         published.toString, fetchedAt.toString,
         selected(page, ".tm-votes-lever_appearance-article .tm-votes-lever__score-counter")
-          .flatMap(node => number(node.text())),
-        counter.flatMap(node => number(node.attr("title")).orElse(number(node.text()))),
-        counter.map(_.text()),
-        selected(page, ".bookmarks-button .counter").flatMap(node => number(node.text())),
-        selected(page, ".article-comments-counter-link .value").flatMap(node => number(node.text())),
-        passages, "1", "1", rawPath, hash(normalized.getBytes(UTF_8)), lang
+          .flatMap(node => number(node.text())).orElse(stat("score")),
+        stat("readingCount").orElse(viewsCounter.flatMap(node => number(node.attr("title")).orElse(number(node.text())))),
+        viewsCounter.map(_.text()),
+        selected(page, ".bookmarks-button .counter").flatMap(node => number(node.text())).orElse(stat("favoritesCount")),
+        selected(page, ".article-comments-counter-link .value").flatMap(node => number(node.text())).orElse(stat("commentsCount")),
+        passages, "1", "2", rawPath, hash(normalized.getBytes(UTF_8)), lang
       )
+
+  private def articleStatistics(page: Element, id: String): Option[ACursor] =
+    page.select("script:not([src])").asScala.iterator.map(_.data().trim)
+      .find(_.startsWith(statePrefix))
+      .flatMap { script =>
+        val payload = script.stripPrefix(statePrefix)
+        // Habr appends its script cleanup handler after the serialized state.
+        val suffix = payload.lastIndexOf(";(function")
+        val json = if suffix >= 0 then payload.take(suffix) else payload.stripSuffix(";")
+        parseJson(json).toOption.map(_.hcursor.downField("articlesList")
+          .downField("articlesList").downField(id).downField("statistics"))
+      }
 
   private def selected(root: Element, selector: String): Option[Element] =
     Option(root.selectFirst(selector))

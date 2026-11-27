@@ -16,7 +16,7 @@ class ScraperSuite extends munit.FunSuite:
         <a class="tm-user-info__username">author</a>
         <a class="tm-publication-hub__link" href="/ru/companies/example/articles/">Example</a>
         <a class="tm-publication-hub__link" href="/ru/hubs/java/">Java</a>
-        <span class="reach-counter"><span class="tm-icon-counter__value" title="12000">12K</span></span>
+        <span class="views-counter"><span class="tm-icon-counter__value" title="12000">12K</span></span>
       </div>
       <div id="post-content-body"><h2>Практика</h2><p>$prose</p><pre><code>val x = 1
   val y = x &lt; 2</code></pre><blockquote><p>Один абзац цитаты.</p></blockquote></div>
@@ -40,6 +40,19 @@ class ScraperSuite extends munit.FunSuite:
     assertEquals(result.passages.map(_.id), Vector("42-0", "42-1", "42-2", "42-3"))
     assertEquals(result.passages(2).section, Some("Практика"))
     assertEquals(result.body, s"Практика\n\n${prose.trim}\n\nОдин абзац цитаты.")
+  }
+
+  test("reads article statistics from the embedded state without confusing reach or author karma") {
+    val source = html.replace("views-counter", "reach-counter")
+      .replace("tm-votes-lever_appearance-article", "tm-votes-lever_appearance-karma")
+      .replace("</head>", """<script>
+        window.__PINIA_STATE__={"articlesList":{"articlesList":{"42":{"statistics":{"readingCount":578,"reach":13000,"score":12}}}}};(function(){}());
+        </script></head>""")
+    val result = ArticleParser.parse(source, url, Instant.EPOCH, "raw/42.html")
+      .fold(reason => fail(reason), identity)
+    assertEquals(result.views, Some(578L))
+    assertEquals(result.views_display, None)
+    assertEquals(result.rating, Some(12L))
   }
 
   test("resumes from an archived file and exports byte-identical JSONL offline") {
