@@ -67,6 +67,7 @@ final class SearchIndex private (
   searcher.setSimilarity(new BM25Similarity())
   private val analyzer = CodeSearch.analyzer()
   private val analyzerQueries = new QueryBuilder(analyzer)
+  private val spelling = new Spelling(reader)
   private val articles = new TermQuery(new Term("kind", "article"))
   private val highlighter = UnifiedHighlighter.builder(searcher, analyzer)
     .withFormatter(new DefaultPassageFormatter("<mark>", "</mark>", " … ", true))
@@ -194,7 +195,9 @@ final class SearchIndex private (
           reader.docFreq(new Term("body", analyzed.head)) > 0 ||
           (mode.usesCode && reader.docFreq(new Term(CodeSearch.Parts, text.toLowerCase(java.util.Locale.ROOT))) > 0))
       })
-    QueryExpansion.variants(if mode.usesCode then CodeSearch.unquoted(text) else text, mode, aliases, exists)
+    if mode == SearchMode.Spell then
+      if CodeSearch.stackTrace(text) then Vector.empty else spelling.variants(CodeSearch.unquoted(text), exists)
+    else QueryExpansion.variants(if mode.usesCode then CodeSearch.unquoted(text) else text, mode, aliases, exists)
 
   private def buildQuery(
       text: String, filters: SearchFilters, filterOnly: Boolean, expansions: Vector[Expansion], mode: SearchMode

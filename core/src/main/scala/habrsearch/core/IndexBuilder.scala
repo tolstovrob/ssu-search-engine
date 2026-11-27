@@ -68,6 +68,7 @@ object IndexBuilder:
     document.add(new StringField("canonical_url", article.canonical_url, Store.YES))
     document.add(new TextField("title", article.title, Store.YES))
     document.add(new TextField("body", article.body, Store.YES))
+    document.add(new TextField("spell_text", article.title + "\n" + article.body, Store.NO))
     document.add(new StoredField("published_at", article.published_at))
     addNumber(document, "published_millis", Instant.parse(article.published_at).toEpochMilli)
     document.add(new StoredField("fetched_at", article.fetched_at))

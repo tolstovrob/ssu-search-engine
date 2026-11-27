@@ -29,7 +29,7 @@ lazy val core = project.in(file("core"))
   .settings(
     name := "habr-search-core",
     libraryDependencies ++=
-      Seq("core", "analysis-common", "highlighter", "join", "facet")
+      Seq("core", "analysis-common", "highlighter", "join", "facet", "suggest")
         .map(module => "org.apache.lucene" % s"lucene-$module" % luceneVersion) ++ Seq(
         "io.circe" %% "circe-parser" % "0.14.15",
         "org.scalameta" %% "munit" % "1.1.1" % Test

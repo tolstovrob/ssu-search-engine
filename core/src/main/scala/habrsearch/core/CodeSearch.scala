@@ -6,6 +6,7 @@ import org.apache.lucene.analysis.miscellaneous.WordDelimiterGraphFilter
 import org.apache.lucene.analysis.pattern.PatternTokenizer
 import org.apache.lucene.analysis.core.FlattenGraphFilter
 import org.apache.lucene.analysis.ru.RussianAnalyzer
+import org.apache.lucene.analysis.standard.StandardAnalyzer
 import org.apache.lucene.document.{Document, Field, StringField, TextField}
 import org.apache.lucene.index.Term
 import org.apache.lucene.search.*
@@ -29,6 +30,7 @@ private[core] object CodeSearch:
   def analyzer(indexing: Boolean = false): Analyzer =
     // Index postings require a flattened graph. Query analysis retains token alternatives.
     val text = new RussianAnalyzer()
+    val spelling = new StandardAnalyzer()
     val parts = new Analyzer():
       override protected def createComponents(fieldName: String): Analyzer.TokenStreamComponents =
         val input = new PatternTokenizer(words, 0)
@@ -49,6 +51,7 @@ private[core] object CodeSearch:
       override protected def getWrappedAnalyzer(fieldName: String): Analyzer = fieldName match
         case Parts => parts
         case Phrase => phrase
+        case "spell_text" => spelling
         case _ => text
 
       override def close(): Unit =
@@ -57,7 +60,9 @@ private[core] object CodeSearch:
           try text.close()
           finally
             try parts.close()
-            finally phrase.close()
+            finally
+              try phrase.close()
+              finally spelling.close()
 
   def add(document: Document, blocks: Vector[String]): Unit =
     for block <- blocks if block.nonEmpty do
@@ -71,7 +76,7 @@ private[core] object CodeSearch:
       symbol +: symbol.split("[./:]+").toVector
     }.filter(_.nonEmpty).toVector.distinct
 
-  private def stackTrace(query: String): Boolean =
+  def stackTrace(query: String): Boolean =
     query.startsWith("Exception in thread ") || frame.findFirstIn(query).nonEmpty
 
   def quotedPhrases(query: String): Vector[String] =

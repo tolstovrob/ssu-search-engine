@@ -11,6 +11,7 @@ enum SearchMode(val id: String, val fixesLayout: Boolean, val expandsScripts: Bo
   case Layout extends SearchMode("layout", true, false)
   case Translit extends SearchMode("translit", false, true)
   case Lexical extends SearchMode("lexical", true, true)
+  case Spell extends SearchMode("spell", false, false)
   case Code extends SearchMode("code", false, false, true)
   case Technical extends SearchMode("technical", true, true, true)
 
