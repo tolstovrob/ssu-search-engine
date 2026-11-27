@@ -1,0 +1,100 @@
+{"id": "translit-01", "query": "докер контейнеры", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-02", "query": "кубернетес деплой", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-03", "query": "пандас датафрейм", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-04", "query": "постгрес репликация", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-05", "query": "джей эф ар java", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-06", "query": "джанго запросы", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-07", "query": "фастапи зависимости", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-08", "query": "ноджс события", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-09", "query": "редис очереди", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-10", "query": "кафка топики", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-11", "query": "анзибл роли", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-12", "query": "дженкинс пайплайн", "category": "translit", "split": "dev", "source": "project_authored"}
+{"id": "translit-13", "query": "графана дашборд", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "translit-14", "query": "эластиксерч индекс", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "translit-15", "query": "скала коллекции", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "translit-16", "query": "спринг бут", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "translit-17", "query": "питон генератор", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "translit-18", "query": "лламa инференс", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "translit-19", "query": "джава виртуальные потоки", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "translit-20", "query": "джей ви эм память", "category": "translit", "split": "test", "source": "project_authored"}
+{"id": "code-01", "query": "ObjectOutputStream reset", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-02", "query": "NullPointerException stack trace", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-03", "query": "asyncio.gather exceptions", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-04", "query": "SELECT FOR UPDATE SKIP LOCKED", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-05", "query": "java.lang.OutOfMemoryError", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-06", "query": "git rebase --continue", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-07", "query": "pip install externally-managed-environment", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-08", "query": "CompletableFuture thenCompose", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-09", "query": "torch.cuda.is_available", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-10", "query": "EXPLAIN ANALYZE nested loop", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-11", "query": "kubectl describe pod", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-12", "query": "requests.Session timeout", "category": "code", "split": "dev", "source": "project_authored"}
+{"id": "code-13", "query": "IndexError list index out of range", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "code-14", "query": "systemctl status nginx", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "code-15", "query": "INSERT ON CONFLICT DO UPDATE", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "code-16", "query": "pandas read_csv dtype", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "code-17", "query": "curl connection refused", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "code-18", "query": "java record equals", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "code-19", "query": "numpy.linalg.svd", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "code-20", "query": "docker compose healthcheck", "category": "code", "split": "test", "source": "project_authored"}
+{"id": "typo-01", "query": "реплкация базы данных", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-02", "query": "оптмизация postgresql", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-03", "query": "вирутальные потоки java", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-04", "query": "асинхроннсть python", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-05", "query": "индксы базы данных", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-06", "query": "сетевые таймауты ngnix", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-07", "query": "контейнеры dokcer", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-08", "query": "логирвание приложений", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-09", "query": "эмбеддиннги текста", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-10", "query": "кэшировние запросов", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-11", "query": "микросервсы java", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-12", "query": "ошбика сегментации linux", "category": "typo", "split": "dev", "source": "project_authored"}
+{"id": "typo-13", "query": "блокиовки транзакций", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "typo-14", "query": "резерное копирование linux", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "typo-15", "query": "рандомнй лес", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "typo-16", "query": "регуляные выражения python", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "typo-17", "query": "нагрузчное тестирование", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "typo-18", "query": "утчека памяти", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "typo-19", "query": "оркестарция контейнеров", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "typo-20", "query": "обучающая выброка", "category": "typo", "split": "test", "source": "project_authored"}
+{"id": "natural-01", "query": "как понять почему сервис внезапно стал отвечать медленно", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-02", "query": "что выбрать для передачи событий между двумя приложениями", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-03", "query": "как найти участок кода который расходует память", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-04", "query": "как работать с таблицей которая больше оперативной памяти", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-05", "query": "как обновить базу не прерывая работу приложения", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-06", "query": "почему процесс ведёт себя иначе в контейнере", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-07", "query": "как безопасно хранить настройки приложения", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-08", "query": "как найти зависшие транзакции", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-09", "query": "как запускать независимые задачи одновременно", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-10", "query": "зачем разделять данные по времени", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-11", "query": "как ускорить чтение больших файлов", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-12", "query": "как сравнить приблизительный и точный поиск", "category": "natural", "split": "dev", "source": "project_authored"}
+{"id": "natural-13", "query": "почему повторный запрос может испортить данные", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "natural-14", "query": "как тестировать приложение когда внешний сервис падает", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "natural-15", "query": "как выбрать размер батча для модели", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "natural-16", "query": "почему один запрос насыщает все ядра", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "natural-17", "query": "как проверять качество ответа языковой модели", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "natural-18", "query": "как искать причины медленных запросов на практике", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "natural-19", "query": "как пережить падение узла без потери данных", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "natural-20", "query": "как понять что результаты эксперимента воспроизводимы", "category": "natural", "split": "test", "source": "project_authored"}
+{"id": "fact-01", "query": "что измеряет Java Flight Recorder", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-02", "query": "когда CompletableFuture выполняется асинхронно", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-03", "query": "чем отличаются WAL и журнал приложения", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-04", "query": "что показывает EXPLAIN в PostgreSQL", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-05", "query": "какие задачи решает векторный индекс", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-06", "query": "что происходит при превышении размера heap JVM", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-07", "query": "что такое HNSW", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-08", "query": "как устроена изоляция транзакций", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-09", "query": "чем GIL отличается от блокировки пользовательского кода", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-10", "query": "для чего нужен systemd timer", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-11", "query": "что означает cosine similarity", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-12", "query": "какие гарантии даёт идемпотентность", "category": "fact", "split": "dev", "source": "project_authored"}
+{"id": "fact-13", "query": "зачем PostgreSQL делает VACUUM", "category": "fact", "split": "test", "source": "project_authored"}
+{"id": "fact-14", "query": "что такое cold start", "category": "fact", "split": "test", "source": "project_authored"}
+{"id": "fact-15", "query": "чем latency отличается от throughput", "category": "fact", "split": "test", "source": "project_authored"}
+{"id": "fact-16", "query": "что такое copy-on-write", "category": "fact", "split": "test", "source": "project_authored"}
+{"id": "fact-17", "query": "как вычисляется точность top k", "category": "fact", "split": "test", "source": "project_authored"}
+{"id": "fact-18", "query": "для чего нужен circuit breaker", "category": "fact", "split": "test", "source": "project_authored"}
+{"id": "fact-19", "query": "что такое ошибочный positive в классификации", "category": "fact", "split": "test", "source": "project_authored"}
+{"id": "fact-20", "query": "что делает сброс ObjectOutputStream", "category": "fact", "split": "test", "source": "project_authored"}

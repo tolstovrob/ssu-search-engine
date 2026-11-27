@@ -4,7 +4,7 @@ ThisBuild / version := "0.1.0-SNAPSHOT"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-release:21")
 
 lazy val root = project.in(file("."))
-  .aggregate(scraper, core, cli)
+  .aggregate(scraper, core, cli, eval)
   .settings(name := "habr-search", publish / skip := true)
 
 lazy val scraper = project.in(file("scraper"))
@@ -41,6 +41,14 @@ lazy val cli = project.in(file("cli"))
   .settings(
     name := "habr-search-cli",
     libraryDependencies += "org.jsoup" % "jsoup" % "1.21.2",
+    Compile / run / fork := true,
+    Compile / run / baseDirectory := (ThisBuild / baseDirectory).value
+  )
+
+lazy val eval = project.in(file("eval"))
+  .dependsOn(core)
+  .settings(
+    name := "habr-search-eval",
     Compile / run / fork := true,
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value
   )
