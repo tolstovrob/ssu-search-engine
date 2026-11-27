@@ -56,6 +56,10 @@ final class Snapshot(root: Path, db: Connection):
     enqueue((0 until size).flatMap(i => lists.flatMap(_.lift(i))))
 
   def fetch(fetcher: => Fetcher, limit: Int): Unit =
+    // Earlier checkpoints stopped on 451. Mark these URLs unavailable without requesting them again.
+    Using.resource(db.createStatement())(_.executeUpdate(
+      "UPDATE queue SET status = 'skipped' WHERE status = 'pending' AND message LIKE 'HTTP 451:%'"
+    ))
     val pending = rows("pending").take(limit)
     lazy val network = fetcher
     for (id, uri, _) <- pending do

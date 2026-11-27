@@ -77,3 +77,23 @@ class ScraperSuite extends munit.FunSuite:
         paths.sorted(java.util.Comparator.reverseOrder()).forEach(path => Files.delete(path))
       }
   }
+
+  test("skips a previous 451 checkpoint without making another request") {
+    val root = Files.createTempDirectory("habr-unavailable-test")
+    try
+      Snapshot.open(root)(_.enqueue(Vector(url)))
+      scala.util.Using.Manager { use =>
+        val db = use(java.sql.DriverManager.getConnection(s"jdbc:sqlite:${root.resolve("queue.sqlite")}"))
+        val update = use(db.createStatement())
+        update.executeUpdate("UPDATE queue SET message = 'HTTP 451: unavailable' WHERE id = '42'")
+      }.get
+      Snapshot.open(root) { snapshot =>
+        snapshot.fetch(fail("the blocked URL must stay offline"), 1)
+        snapshot.writeJsonl()
+      }
+      assert(Files.readString(root.resolve("manifest.json")).contains("\"skipped_http\" : 1"))
+    finally
+      scala.util.Using.resource(Files.walk(root)) { paths =>
+        paths.sorted(java.util.Comparator.reverseOrder()).forEach(path => Files.delete(path))
+      }
+  }

@@ -60,7 +60,7 @@ final class Fetcher private (contact: String, checkpoint: Path):
       val location = response.headers().firstValue("Location")
       if location.isEmpty then throw new CrawlStopped(s"Перенаправление без Location: $uri")
       follow(uri.resolve(location.get()), accepts, checkRules, redirects + 1)
-    else if status == 404 || status == 410 then throw new PageSkipped(s"HTTP $status: $uri")
+    else if status == 404 || status == 410 || status == 451 then throw new PageSkipped(s"HTTP $status: $uri")
     else if status != 200 then throw new CrawlStopped(s"HTTP $status: $uri")
     else response
 
