@@ -4,7 +4,8 @@ import io.circe.Encoder
 import org.apache.lucene.analysis.ru.RussianAnalyzer
 import org.apache.lucene.facet.{FacetsCollector, FacetsCollectorManager}
 import org.apache.lucene.facet.sortedset.{DefaultSortedSetDocValuesReaderState, SortedSetDocValuesFacetCounts}
-import org.apache.lucene.index.{DirectoryReader, Term}
+import org.apache.lucene.document.LongPoint
+import org.apache.lucene.index.{DirectoryReader, FieldInfos, Term}
 import org.apache.lucene.search.*
 import org.apache.lucene.search.uhighlight.{DefaultPassageFormatter, UnifiedHighlighter}
 import org.apache.lucene.search.similarities.BM25Similarity
@@ -12,6 +13,8 @@ import org.apache.lucene.store.FSDirectory
 import org.apache.lucene.util.QueryBuilder
 
 import java.nio.file.Path
+import java.time.{LocalDate, ZoneOffset}
+import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 final case class SearchHit(
@@ -23,6 +26,34 @@ final case class FacetValue(value: String, count: Int) derives Encoder.AsObject
 
 final case class SearchResponse(hits: Vector[SearchHit], facets: Map[String, Vector[FacetValue]])
     derives Encoder.AsObject
+
+final case class SearchFilters(
+    hubs: Vector[String] = Vector.empty, date_from: Option[String] = None,
+    date_to: Option[String] = None, min_rating: Option[Long] = None
+) derives Encoder.AsObject
+
+object SearchFilters:
+  given io.circe.Decoder[SearchFilters] = io.circe.Decoder.instance { json =>
+    for
+      hubs <- json.get[Option[Vector[String]]]("hubs")
+      from <- json.get[Option[String]]("date_from")
+      to <- json.get[Option[String]]("date_to")
+      rating <- json.get[Option[Long]]("min_rating")
+    yield SearchFilters(hubs.getOrElse(Vector.empty), from, to, rating)
+  }
+
+final case class DocumentSummary(
+    id: String, title: String, url: String, published_at: String, author: Option[String],
+    hubs: Vector[String], tags: Vector[String], passages: Vector[PassageReference]
+) derives Encoder.AsObject
+
+final case class PassageReference(id: String, ordinal: Int, kind: String, section: Option[String])
+    derives Encoder.AsObject
+
+final case class PassageExcerpt(
+    id: String, article_id: String, text: String, kind: String, section: Option[String],
+    url: String, next_offset: Option[Int]
+) derives Encoder.AsObject
 
 final class SearchIndex private (
     directory: FSDirectory,
@@ -37,15 +68,30 @@ final class SearchIndex private (
     .withFormatter(new DefaultPassageFormatter("<mark>", "</mark>", " … ", true))
     .withMaxLength(50000).build()
 
-  def search(text: String, limit: Int = 10, withFacets: Boolean = false): SearchResponse =
+  private lazy val facetState = Option(FieldInfos.getMergedFieldInfos(reader)
+    .fieldInfo(org.apache.lucene.facet.FacetsConfig.DEFAULT_INDEX_FIELD_NAME))
+    .map(_ => new DefaultSortedSetDocValuesReaderState(reader, IndexBuilder.facetsConfig()))
+
+  def search(
+      text: String, limit: Int = 10, withFacets: Boolean = false,
+      filters: SearchFilters = SearchFilters(), filterOnly: Boolean = false
+  ): SearchResponse =
     require(text.length <= 512, "Запрос длиннее 512 символов")
     require(limit >= 1 && limit <= 100, "Лимит должен быть от 1 до 100")
-    val query = buildQuery(text)
+    val query = buildQuery(text, filters, filterOnly)
+    val dateOrder = new Sort(new SortField("published_millis", SortField.Type.LONG, true), SortField.FIELD_DOC)
     val (top, facets) =
       if withFacets then
-        val result = FacetsCollectorManager.search(searcher, query, limit, new FacetsCollectorManager())
+        val manager = new FacetsCollectorManager()
+        val result =
+          if filterOnly then FacetsCollectorManager.search(searcher, query, limit, dateOrder, true, manager)
+          else FacetsCollectorManager.search(searcher, query, limit, manager)
         (result.topDocs, collectFacets(result.facetsCollector))
-      else (searcher.search(query, limit), Map.empty[String, Vector[FacetValue]])
+      else
+        val result =
+          if filterOnly then searcher.search(query, limit, dateOrder, true)
+          else searcher.search(query, limit)
+        (result, Map.empty[String, Vector[FacetValue]])
     val snippets = highlighter.highlight("body", query, top)
     val stored = searcher.storedFields()
     val hits = top.scoreDocs.iterator.zip(snippets).map { (matchDoc, snippet) =>
@@ -60,35 +106,89 @@ final class SearchIndex private (
     }.toVector
     SearchResponse(hits, facets)
 
-  def explain(text: String, id: String): Option[String] =
+  def explain(text: String, id: String, filters: SearchFilters = SearchFilters()): Option[String] =
     require(text.length <= 512, "Запрос длиннее 512 символов")
     val selector = new BooleanQuery.Builder()
       .add(articles, BooleanClause.Occur.FILTER)
       .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
     searcher.search(selector, 1).scoreDocs.headOption
-      .map(found => searcher.explain(buildQuery(text), found.doc).toString)
+      .map(found => searcher.explain(buildQuery(text, filters, false), found.doc).toString)
 
-  private def buildQuery(text: String): Query =
+  def document(id: String, offset: Int): Option[DocumentSummary] =
+    require(offset >= 0 && offset <= 10000, "Некорректное смещение")
+    val selector = articleQuery(id)
+    val stored = searcher.storedFields()
+    searcher.search(selector, 1).scoreDocs.headOption.map { found =>
+      val doc = stored.document(found.doc, Set("article_id", "title", "canonical_url", "published_at",
+        "author", "hubs", "tags").asJava)
+      val children = new BooleanQuery.Builder()
+        .add(new TermQuery(new Term("kind", "passage")), BooleanClause.Occur.FILTER)
+        .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
+      val references = searcher.search(children, offset + 30).scoreDocs.iterator.drop(offset).map { hit =>
+        val child = stored.document(hit.doc, Set("passage_id", "ordinal", "passage_kind", "section").asJava)
+        PassageReference(child.get("passage_id"), child.getField("ordinal").numericValue().intValue(),
+          child.get("passage_kind"), Option(child.get("section")))
+      }.toVector
+      DocumentSummary(id, doc.get("title"), doc.get("canonical_url"), doc.get("published_at"),
+        Option(doc.get("author")), doc.getValues("hubs").toVector, doc.getValues("tags").toVector, references)
+    }
+
+  def passage(id: String, offset: Int): Option[PassageExcerpt] =
+    require(offset >= 0, "Смещение должно быть неотрицательным")
+    val stored = searcher.storedFields()
+    searcher.search(new TermQuery(new Term("passage_id", id)), 1).scoreDocs.headOption.flatMap { hit =>
+      val child = stored.document(hit.doc)
+      val articleId = child.get("article_id")
+      val body = child.get("passage_text")
+      require(offset <= body.length, "Смещение выходит за пределы фрагмента")
+      val tentativeEnd = math.min(body.length.toLong, offset.toLong + 2000).toInt
+      val end =
+        if tentativeEnd < body.length && Character.isLowSurrogate(body.charAt(tentativeEnd)) then tentativeEnd - 1
+        else tentativeEnd
+      require(offset == body.length || !Character.isLowSurrogate(body.charAt(offset)), "Некорректное смещение")
+      searcher.search(articleQuery(articleId), 1).scoreDocs.headOption.map { parent =>
+        val url = stored.document(parent.doc, Set("canonical_url").asJava).get("canonical_url")
+        PassageExcerpt(id, articleId, body.substring(offset, end), child.get("passage_kind"),
+          Option(child.get("section")), url, Option.when(end < body.length)(end))
+      }
+    }
+
+  private def articleQuery(id: String): Query =
+    new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
+      .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
+
+  private def buildQuery(text: String, filters: SearchFilters, filterOnly: Boolean): Query =
     val matches = new BooleanQuery.Builder()
     Option(analyzerQueries.createBooleanQuery("title", text))
       .foreach(query => matches.add(new BoostQuery(query, 2f), BooleanClause.Occur.SHOULD))
     Option(analyzerQueries.createBooleanQuery("body", text))
       .foreach(matches.add(_, BooleanClause.Occur.SHOULD))
-    new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
-      .add(matches.build(), BooleanClause.Occur.MUST).build()
+    val query = new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
+    if !filterOnly then query.add(matches.build(), BooleanClause.Occur.MUST)
+    require(filters.hubs.size <= 10 && filters.hubs.forall(_.matches("[A-Za-z0-9_-]{1,80}")), "Некорректные хабы")
+    if filters.hubs.nonEmpty then
+      val hubs = new BooleanQuery.Builder()
+      filters.hubs.distinct.foreach(hub => hubs.add(new TermQuery(new Term("hubs", hub)), BooleanClause.Occur.SHOULD))
+      query.add(hubs.build(), BooleanClause.Occur.FILTER)
+    def utcStart(date: LocalDate): Long = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli
+    val from = filters.date_from.map(s => utcStart(LocalDate.parse(s))).getOrElse(Long.MinValue)
+    val to = filters.date_to.map(s => utcStart(LocalDate.parse(s).plusDays(1)) - 1).getOrElse(Long.MaxValue)
+    require(from <= to, "Начало диапазона позже окончания")
+    if filters.date_from.nonEmpty || filters.date_to.nonEmpty then
+      query.add(LongPoint.newRangeQuery("published_millis", from, to), BooleanClause.Occur.FILTER)
+    filters.min_rating.foreach(rating =>
+      query.add(LongPoint.newRangeQuery("rating", rating, Long.MaxValue), BooleanClause.Occur.FILTER))
+    query.build()
 
   private def collectFacets(collector: FacetsCollector): Map[String, Vector[FacetValue]] =
-    if org.apache.lucene.index.FieldInfos.getMergedFieldInfos(reader).fieldInfo(FacetsConfigField) == null then Map.empty
-    else
-      val state = new DefaultSortedSetDocValuesReaderState(reader, IndexBuilder.facetsConfig())
+    facetState.map { state =>
       val counts = new SortedSetDocValuesFacetCounts(state, collector)
       IndexBuilder.facetDimensions.flatMap { dim =>
         Option(counts.getTopChildren(20, dim)).map { result =>
           dim -> result.labelValues.toVector.map(value => FacetValue(value.label, value.value.intValue()))
         }
       }.toMap
-
-  private val FacetsConfigField = org.apache.lucene.facet.FacetsConfig.DEFAULT_INDEX_FIELD_NAME
+    }.getOrElse(Map.empty)
 
   private def boundedSnippet(html: String): String =
     if html.length <= 400 then html
