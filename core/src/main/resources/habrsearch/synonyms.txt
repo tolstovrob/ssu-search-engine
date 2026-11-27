@@ -1,0 +1,33 @@
+# Equivalent technical phrases. Each row is a separate concept.
+база данных, database
+субд, система управления базами данных, dbms
+сборщик мусора, garbage collector
+сборка мусора, garbage collection
+утечка памяти, memory leak
+виртуальный поток, virtual thread
+стек вызовов, call stack
+трассировка стека, stack trace
+обратный индекс, инвертированный индекс, inverted index
+поиск ближайших соседей, nearest neighbor search
+векторное представление, эмбеддинг, embedding
+косинусное сходство, косинусная близость, cosine similarity
+непрерывная интеграция, continuous integration
+обратный прокси, reverse proxy
+балансировка нагрузки, load balancing
+асинхронный ввод вывод, async io
+хранимая процедура, stored procedure
+план запроса, query plan
+оптимизатор запросов, query optimizer
+длина очереди, queue length
+задержка ответа, response latency
+пропускная способность, throughput
+нагрузочное тестирование, load testing
+машинное обучение, machine learning
+языковая модель, language model
+дерево решений, decision tree
+случайный лес, random forest
+регулярное выражение, regular expression
+аварийное переключение, failover
+резервная копия, backup, бэкап
+точка восстановления, recovery point
+усиление градиента, gradient boosting, градиентный бустинг

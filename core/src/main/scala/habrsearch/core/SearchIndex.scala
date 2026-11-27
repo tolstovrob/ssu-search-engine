@@ -67,6 +67,9 @@ final class SearchIndex private (
   searcher.setSimilarity(new BM25Similarity())
   private val analyzer = CodeSearch.analyzer()
   private val analyzerQueries = new QueryBuilder(analyzer)
+  private val synonymAnalyzer = Synonyms.analyzer()
+  private val synonymQueries = new QueryBuilder(synonymAnalyzer)
+  synonymQueries.setAutoGenerateMultiTermSynonymsPhraseQuery(true)
   private val spelling = new Spelling(reader)
   private val articles = new TermQuery(new Term("kind", "article"))
   private val highlighter = UnifiedHighlighter.builder(searcher, analyzer)
@@ -203,12 +206,13 @@ final class SearchIndex private (
       text: String, filters: SearchFilters, filterOnly: Boolean, expansions: Vector[Expansion], mode: SearchMode
   ): Query =
     val matches = new BooleanQuery.Builder()
+    val proseQueries = if mode == SearchMode.Synonym then synonymQueries else analyzerQueries
     val prose = if mode.usesCode then CodeSearch.unquoted(text) else text
     val literals = if mode.usesCode then CodeSearch.quotedPhrases(text) else Vector.empty
     if mode.usesCode then CodeSearch.addUnquoted(matches, analyzerQueries, prose)
-    Option(analyzerQueries.createBooleanQuery("title", prose))
+    Option(proseQueries.createBooleanQuery("title", prose))
       .foreach(query => matches.add(new BoostQuery(query, 2f), BooleanClause.Occur.SHOULD))
-    Option(analyzerQueries.createBooleanQuery("body", prose))
+    Option(proseQueries.createBooleanQuery("body", prose))
       .foreach(matches.add(_, BooleanClause.Occur.SHOULD))
     for alternative <- expansions do
       for field <- Vector("title", "body") do
@@ -271,6 +275,7 @@ final class SearchIndex private (
       use(directory)
       use(reader)
       use(analyzer)
+      use(synonymAnalyzer)
     }.get
 
 object SearchIndex:
