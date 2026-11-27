@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Метрики · Поиск по Хабру</title>
+  <link rel="stylesheet" href="/search.css">
+  <link rel="stylesheet" href="/evaluation.css">
+  <script type="module" src="/metrics.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><span class="symbol" aria-hidden="true">#</span> Хабр / Поиск</a>
+    <nav class="app-nav" aria-label="Разделы"><a href="/">Поиск</a><a href="/review.html">Разметка</a><a href="/metrics.html" aria-current="page">Метрики</a></nav>
+  </header>
+  <main class="evaluation">
+    <h1>Метрики поиска</h1>
+    <form id="judge-form" class="evaluation-toolbar">
+      <label>Судья <input id="judge" value="local" maxlength="40" pattern="[A-Za-z0-9_\-]+" required></label>
+      <label>Прогон <select id="run"></select></label>
+      <label>Срез <select id="grouping"><option value="all">Все запросы</option><option value="splits">Выборки</option><option value="classes" selected>Классы запросов</option></select></label>
+      <button type="submit">Обновить</button>
+    </form>
+    <p id="status" role="status"></p>
+    <div class="table-wrap" id="report" hidden>
+      <table>
+        <thead><tr><th scope="col">Срез</th><th scope="col">Запросы</th><th scope="col">Размечен топ-10</th><th scope="col">P@10</th><th scope="col">MRR@10</th><th scope="col">nDCG@10</th><th scope="col">Recall@50</th><th scope="col">p50, мс</th><th scope="col">p95, мс</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

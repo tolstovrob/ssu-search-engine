@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Слепая разметка · Поиск по Хабру</title>
+  <link rel="stylesheet" href="/search.css">
+  <link rel="stylesheet" href="/evaluation.css">
+  <script type="module" src="/review.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/"><span class="symbol" aria-hidden="true">#</span> Хабр / Поиск</a>
+    <nav class="app-nav" aria-label="Разделы"><a href="/">Поиск</a><a href="/review.html" aria-current="page">Разметка</a><a href="/metrics.html">Метрики</a></nav>
+  </header>
+  <main class="evaluation">
+    <h1>Слепая разметка</h1>
+    <form id="judge-form" class="evaluation-toolbar">
+      <label>Судья <input id="judge" value="local" maxlength="40" pattern="[A-Za-z0-9_\-]+" required></label>
+      <button type="submit">Открыть очередь</button>
+    </form>
+    <p id="status" role="status"></p>
+    <article id="task" hidden>
+      <p class="task-query">Запрос <strong id="task-query"></strong></p>
+      <h2 id="article-title"></h2>
+      <p id="article-meta" class="hit-meta"></p>
+      <p><a id="article-url" target="_blank" rel="noopener noreferrer">Читать статью на Хабре</a></p>
+      <pre id="excerpt" aria-live="polite" hidden></pre>
+      <fieldset id="grades">
+        <legend>Насколько статья отвечает на запрос?</legend>
+        <button type="button" value="2">Релевантно</button>
+        <button type="button" value="1">Слабо</button>
+        <button type="button" value="0">Нет</button>
+        <button type="button" id="defer">Отложить</button>
+      </fieldset>
+      <details>
+        <summary>Фрагменты статьи</summary>
+        <ol id="references"></ol>
+        <button type="button" id="more" hidden>Ещё фрагменты</button>
+      </details>
+    </article>
+  </main>
+</body>
+</html>

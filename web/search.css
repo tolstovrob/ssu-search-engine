@@ -139,3 +139,12 @@ dialog::backdrop { background: #13141666; }
   aside h2 { margin-bottom: 0; }
   .facets { margin-top: 0; }
 }
+
+.app-nav { display: flex; gap: 12px; margin-left: auto; }
+.app-nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+.app-nav a:hover, .app-nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; }
+
+@media (max-width: 640px) {
+  .bar { height: auto; min-height: 48px; flex-wrap: wrap; padding-block: 6px; }
+  .app-nav { order: 5; width: 100%; margin: 0; }
+}

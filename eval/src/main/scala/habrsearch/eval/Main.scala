@@ -12,8 +12,8 @@ import scala.util.control.NonFatal
 
 final case class QuerySpec(id: String, query: String, category: String, split: String) derives Decoder
 final case class Run(query_id: String, docs: Vector[String], millis: Double) derives Decoder, Encoder.AsObject
-final case class Candidate(query_id: String, article_id: String) derives Encoder.AsObject
-final case class Judgment(query_id: String, article_id: String, grade: Int) derives Decoder
+final case class Candidate(query_id: String, article_id: String) derives Decoder, Encoder.AsObject
+final case class Judgment(query_id: String, article_id: String, grade: Int) derives Decoder, Encoder.AsObject
 final case class Metrics(
     queries: Int, judged_at_10: Int, p_at_10: Option[Double],
     mrr_at_10: Option[Double], ndcg_at_10: Option[Double], ndcg_queries: Int,
@@ -43,17 +43,7 @@ object Main:
         }.distinct.sortBy(entry => (entry.query_id, entry.article_id))
         write(output, new Random(42).shuffle(candidates))
       case "score" :: queries :: qrels :: file :: Nil =>
-        val specs = read[QuerySpec](queries).map(spec => spec.id -> spec).toMap
-        val judgments = read[Judgment](qrels)
-        require(judgments.forall(j => j.grade >= 0 && j.grade <= 2), "Оценки должны быть 0, 1 или 2")
-        require(judgments.map(j => (j.query_id, j.article_id)).distinct.size == judgments.size,
-          "Для каждой пары запрос–статья нужна одна итоговая оценка")
-        val byQuery = judgments.groupMap(_.query_id)(j => j.article_id -> j.grade).view.mapValues(_.toMap).toMap
-        val runs = read[Run](file)
-        require(runs.nonEmpty && runs.forall(run => specs.contains(run.query_id)), "Прогон содержит неизвестный запрос")
-        val groups = runs.groupBy(run => specs(run.query_id).split)
-        val result = groups.toVector.sortBy(_._1).map((split, rows) => split -> score(rows, byQuery)).toMap
-        println(result.asJson.spaces2)
+        println(report(read[QuerySpec](queries), read[Judgment](qrels), read[Run](file))("splits").asJson.spaces2)
       case _ => throw new IllegalArgumentException(
         "Команды: run <индекс> <запросы> <выход>; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>"
       )
@@ -62,14 +52,28 @@ object Main:
         System.err.println(error.getMessage)
         sys.exit(1)
 
-  private def read[A: Decoder](file: String): Vector[A] =
+  def report(
+      queries: Vector[QuerySpec], judgments: Vector[Judgment], runs: Vector[Run]
+  ): Map[String, Map[String, Metrics]] =
+    val specs = queries.map(spec => spec.id -> spec).toMap
+    require(judgments.forall(j => j.grade >= 0 && j.grade <= 2), "Оценки должны быть 0, 1 или 2")
+    require(judgments.map(j => (j.query_id, j.article_id)).distinct.size == judgments.size,
+      "Для каждой пары запрос–статья нужна одна итоговая оценка")
+    val byQuery = judgments.groupMap(_.query_id)(j => j.article_id -> j.grade).view.mapValues(_.toMap).toMap
+    require(runs.nonEmpty && runs.forall(run => specs.contains(run.query_id)), "Прогон содержит неизвестный запрос")
+    def grouped(key: QuerySpec => String): Map[String, Metrics] =
+      runs.groupBy(run => key(specs(run.query_id))).view.mapValues(rows => score(rows, byQuery)).toMap
+    Map("splits" -> grouped(_.split), "classes" -> grouped(_.category),
+      "all" -> Map("all" -> score(runs, byQuery)))
+
+  def read[A: Decoder](file: String): Vector[A] =
     Using.resource(Files.lines(Path.of(file))) { input =>
       input.iterator().asScala.zipWithIndex.filterNot(_._1.isBlank).map { (line, index) =>
         decode[A](line).fold(error => throw new IllegalArgumentException(s"$file:${index + 1}: ${error.getMessage}"), identity)
       }.toVector
     }
 
-  private def write[A: Encoder](file: String, rows: Iterable[A]): Unit =
+  def write[A: Encoder](file: String, rows: Iterable[A]): Unit =
     val path = Path.of(file).toAbsolutePath
     Files.createDirectories(path.getParent)
     val temp = Files.createTempFile(path.getParent, ".eval-", ".jsonl")

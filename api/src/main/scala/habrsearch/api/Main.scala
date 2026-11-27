@@ -23,7 +23,9 @@ final case class ExplainRequest(query: String, id: String, filters: Option[Searc
 
 object Main:
   def main(args: Array[String]): Unit =
-    require(args.length == 2, "Команда: api/run <индекс> <порт>")
+    require(args.length == 2 || args.length >= 5,
+      "Команда: api/run <индекс> <порт> [<запросы> <пул> <каталог оценок> [прогон…]]")
+    val review = Option.when(args.length >= 5)(new Review(args(2), args(3), args(4), args.drop(5).toList))
     val port = args(1).toInt
     require(port >= 1 && port <= 65535, "Некорректный порт")
     val path = Path.of(args(0)).toAbsolutePath.normalize()
@@ -31,7 +33,7 @@ object Main:
       val server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 64)
       val executor = Executors.newFixedThreadPool(4)
       server.setExecutor(executor)
-      server.createContext("/", exchange => handle(exchange, index, path.getFileName.toString, port))
+      server.createContext("/", exchange => handle(exchange, index, path.getFileName.toString, port, review))
       val done = new CountDownLatch(1)
       Runtime.getRuntime.addShutdownHook(new Thread(() => {
         server.stop(1)
@@ -47,11 +49,17 @@ object Main:
     "index.html" -> "text/html; charset=utf-8",
     "search.css" -> "text/css; charset=utf-8",
     "search.js" -> "text/javascript; charset=utf-8",
+    "review.html" -> "text/html; charset=utf-8",
+    "review.js" -> "text/javascript; charset=utf-8",
+    "evaluation-ui.js" -> "text/javascript; charset=utf-8",
+    "evaluation.css" -> "text/css; charset=utf-8",
+    "metrics.html" -> "text/html; charset=utf-8",
+    "metrics.js" -> "text/javascript; charset=utf-8",
     "plex-cyrillic.woff2" -> "font/woff2",
     "plex-latin.woff2" -> "font/woff2"
   )
 
-  private def handle(exchange: HttpExchange, index: SearchIndex, snapshot: String, port: Int): Unit =
+  private def handle(exchange: HttpExchange, index: SearchIndex, snapshot: String, port: Int, review: Option[Review]): Unit =
     val id = UUID.randomUUID().toString
     def send(status: Int, body: Json): Unit =
       val bytes = body.noSpaces.getBytes(UTF_8)
@@ -90,6 +98,19 @@ object Main:
           }
         case ("GET", List("", "v1", "health")) =>
           send(200, Json.obj("status" -> "ok".asJson, "snapshot" -> snapshot.asJson))
+        case ("GET", List("", "v1", "eval", "next")) =>
+          review.fold(error(503, "Укажите файлы разметки при запуске сервера")) { evaluator =>
+            send(200, evaluator.next(index, param(exchange, "judge").getOrElse("local"), offset(exchange)))
+          }
+        case ("POST", List("", "v1", "eval", "judgments")) =>
+          review.fold(error(503, "Укажите файлы разметки при запуске сервера")) { evaluator =>
+            evaluator.record(read[ReviewInput](exchange))
+            send(200, Json.obj("saved" -> true.asJson))
+          }
+        case ("GET", List("", "v1", "metrics")) =>
+          review.fold(error(503, "Укажите файлы разметки при запуске сервера")) { evaluator =>
+            send(200, evaluator.metrics(param(exchange, "judge").getOrElse("local"), param(exchange, "run_id")))
+          }
         case ("POST", List("", "v1", route @ ("search" | "filter"))) =>
           val request = read[SearchRequest](exchange)
           val mode = request.mode.getOrElse("bm25")
@@ -135,7 +156,9 @@ object Main:
       issue => throw new IllegalArgumentException(s"Некорректный JSON: ${issue.getMessage}"), identity)
 
   private def offset(exchange: HttpExchange): Int =
+    param(exchange, "offset").map(_.toInt).getOrElse(0)
+
+  private def param(exchange: HttpExchange, key: String): Option[String] =
     Option(exchange.getRequestURI.getRawQuery).toVector.flatMap(_.split("&"))
-      .find(_.startsWith("offset="))
-      .map(value => URLDecoder.decode(value.stripPrefix("offset="), UTF_8).toInt)
-      .getOrElse(0)
+      .find(_.startsWith(s"$key="))
+      .map(value => URLDecoder.decode(value.stripPrefix(s"$key="), UTF_8))
