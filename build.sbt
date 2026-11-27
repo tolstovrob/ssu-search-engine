@@ -4,7 +4,7 @@ ThisBuild / version := "0.1.0-SNAPSHOT"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-release:21")
 
 lazy val root = project.in(file("."))
-  .aggregate(scraper)
+  .aggregate(scraper, core, cli)
   .settings(name := "habr-search", publish / skip := true)
 
 lazy val scraper = project.in(file("scraper"))
@@ -21,4 +21,26 @@ lazy val scraper = project.in(file("scraper"))
       "org.slf4j" % "slf4j-simple" % "2.0.17" % Runtime,
       "org.scalameta" %% "munit" % "1.1.1" % Test
     )
+  )
+
+lazy val luceneVersion = "9.12.3"
+
+lazy val core = project.in(file("core"))
+  .settings(
+    name := "habr-search-core",
+    libraryDependencies ++=
+      Seq("core", "analysis-common", "highlighter", "join", "facet")
+        .map(module => "org.apache.lucene" % s"lucene-$module" % luceneVersion) ++ Seq(
+        "io.circe" %% "circe-parser" % "0.14.15",
+        "org.scalameta" %% "munit" % "1.1.1" % Test
+      )
+  )
+
+lazy val cli = project.in(file("cli"))
+  .dependsOn(core)
+  .settings(
+    name := "habr-search-cli",
+    libraryDependencies += "org.jsoup" % "jsoup" % "1.21.2",
+    Compile / run / fork := true,
+    Compile / run / baseDirectory := (ThisBuild / baseDirectory).value
   )
