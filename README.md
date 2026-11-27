@@ -54,9 +54,9 @@ sbt 'cli/run explain data/pilot/index-bm25 1112048 утечки памяти jav
 В `configs/eval-queries.jsonl` собраны 100 проектных запросов, распределённых по пяти классам и двум выборкам (60 dev и 40 test). Это стартовый список для разметки. Размечайте каждую пару по шкале 0–2 и храните итог в JSONL с полями `query_id`, `article_id`, `grade`.
 
 ```bash
-sbt 'eval/run run data/pilot/index-bm25 configs/eval-queries.jsonl runs/pilot-bm25.jsonl'
-sbt 'eval/run pool runs/pilot-pool.jsonl runs/pilot-bm25.jsonl'
-sbt 'eval/run score configs/eval-queries.jsonl runs/qrels.jsonl runs/pilot-bm25.jsonl'
+sbt 'evaluation/run run data/pilot/index-bm25 configs/eval-queries.jsonl runs/pilot-bm25.jsonl'
+sbt 'evaluation/run pool runs/pilot-pool.jsonl runs/pilot-bm25.jsonl'
+sbt 'evaluation/run score configs/eval-queries.jsonl runs/qrels.jsonl runs/pilot-bm25.jsonl'
 ```
 
 Для общего пула передайте несколько прогонов. В пул входят первые десять результатов и каждый пятый результат из остальной выдачи до позиции 50. Пары перемешаны и не содержат исходных позиций. Отчёт показывает покрытие разметки. P@10, MRR@10 и nDCG@10 требуют оценок всех возвращённых документов в десятке. Recall@50 считается относительно известных по пулу релевантных статей. При отсутствии подходящих оценок метрика отображается как `null`.

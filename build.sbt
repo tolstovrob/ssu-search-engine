@@ -4,7 +4,7 @@ ThisBuild / version := "0.1.0-SNAPSHOT"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-release:21")
 
 lazy val root = project.in(file("."))
-  .aggregate(scraper, core, cli, eval)
+  .aggregate(scraper, core, cli, evaluation)
   .settings(name := "habr-search", publish / skip := true)
 
 lazy val scraper = project.in(file("scraper"))
@@ -45,7 +45,7 @@ lazy val cli = project.in(file("cli"))
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value
   )
 
-lazy val eval = project.in(file("eval"))
+lazy val evaluation = project.in(file("eval"))
   .dependsOn(core)
   .settings(
     name := "habr-search-eval",
