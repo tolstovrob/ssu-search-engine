@@ -136,3 +136,20 @@ sbt 'evaluation/run run data/pilot/index-spell configs/eval-queries.jsonl runs/p
 sbt 'cli/run search data/pilot/index-spell --mode synonym memory leak'
 sbt 'evaluation/run run data/pilot/index-spell configs/eval-queries.jsonl runs/pilot-synonym.jsonl synonym'
 ```
+
+## Лемматизация
+
+```bash
+uv venv data/tools/morph
+uv pip install --python data/tools/morph/bin/python -r scripts/requirements-morph.txt
+data/tools/morph/bin/python scripts/build-lemma-dictionary.py data/pilot/articles.jsonl data/pilot/lemmas.tsv
+sbt 'cli/run index data/pilot/articles.jsonl data/pilot/index-lemma --lemmas data/pilot/lemmas.tsv'
+sbt 'cli/run search data/pilot/index-lemma --mode lemma люди'
+sbt 'evaluation/run run data/pilot/index-lemma configs/eval-queries.jsonl runs/pilot-lemma.jsonl lemma'
+```
+
+[pymorphy3](https://pymorphy3.readthedocs.io/en/latest/misc/api_reference.html) подготавливает словарь по словам корпуса и добавляет формы их словарных лемм, чтобы обрабатывать запросы с окончаниями, которых не было в статьях. При неоднозначности берётся первый разбор словаря, поэтому контекст возможных значений следует учитывать при разборе ошибок. Слова вне словаря сохраняются в нижнем регистре.
+
+Индекс копирует точную версию словаря в своё поколение. JVM использует тот же словарь при построении отдельных полей, обработке запроса и подсветке. Python нужен для генерации словаря. Во время поиска используются JVM и Lucene. Сравнивайте `bm25` и `lemma` на одном поколении индекса.
+
+На пилоте словарь содержит 155 659 строк. Повторная генерация дала тот же SHA-256. На 100 запросах базовый порядок сохранился, лемматизация изменила топ-10 в 47 случаях. Тест отдельно проверяет, что «люди» и «людей» получают общую лемму «человек» с сохранением смещений исходного текста.

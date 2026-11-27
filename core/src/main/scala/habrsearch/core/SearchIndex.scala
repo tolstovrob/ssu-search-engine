@@ -61,11 +61,12 @@ final case class PassageExcerpt(
 final class SearchIndex private (
     directory: FSDirectory,
     reader: DirectoryReader,
-    aliases: Map[String, Vector[String]]
+    aliases: Map[String, Vector[String]],
+    lemmas: Option[Map[String, String]]
 ) extends AutoCloseable:
   private val searcher = new IndexSearcher(reader)
   searcher.setSimilarity(new BM25Similarity())
-  private val analyzer = CodeSearch.analyzer()
+  private val analyzer = Lemmas.wrap(CodeSearch.analyzer(), lemmas)
   private val analyzerQueries = new QueryBuilder(analyzer)
   private val synonymAnalyzer = Synonyms.analyzer()
   private val synonymQueries = new QueryBuilder(synonymAnalyzer)
@@ -105,7 +106,7 @@ final class SearchIndex private (
           if filterOnly then searcher.search(query, limit, dateOrder, true)
           else searcher.search(query, limit)
         (result, Map.empty[String, Vector[FacetValue]])
-    val snippets = highlighter.highlight("body", query, top)
+    val snippets = highlighter.highlight(if mode == SearchMode.Lemma then Lemmas.Body else "body", query, top)
     val codeSnippets =
       if mode.usesCode && !filterOnly && top.scoreDocs.nonEmpty then
         val parts = codeHighlighter.highlight(CodeSearch.Parts, query, top)
@@ -206,13 +207,16 @@ final class SearchIndex private (
       text: String, filters: SearchFilters, filterOnly: Boolean, expansions: Vector[Expansion], mode: SearchMode
   ): Query =
     val matches = new BooleanQuery.Builder()
+    require(mode != SearchMode.Lemma || lemmas.nonEmpty, "Для режима lemma соберите индекс со словарём словоформ")
     val proseQueries = if mode == SearchMode.Synonym then synonymQueries else analyzerQueries
+    val titleField = if mode == SearchMode.Lemma then Lemmas.Title else "title"
+    val bodyField = if mode == SearchMode.Lemma then Lemmas.Body else "body"
     val prose = if mode.usesCode then CodeSearch.unquoted(text) else text
     val literals = if mode.usesCode then CodeSearch.quotedPhrases(text) else Vector.empty
     if mode.usesCode then CodeSearch.addUnquoted(matches, analyzerQueries, prose)
-    Option(proseQueries.createBooleanQuery("title", prose))
+    Option(proseQueries.createBooleanQuery(titleField, prose))
       .foreach(query => matches.add(new BoostQuery(query, 2f), BooleanClause.Occur.SHOULD))
-    Option(proseQueries.createBooleanQuery("body", prose))
+    Option(proseQueries.createBooleanQuery(bodyField, prose))
       .foreach(matches.add(_, BooleanClause.Occur.SHOULD))
     for alternative <- expansions do
       for field <- Vector("title", "body") do
@@ -283,7 +287,8 @@ object SearchIndex:
     val directory = FSDirectory.open(path)
     try
       val aliases = QueryExpansion.load(path)
-      new SearchIndex(directory, DirectoryReader.open(directory), aliases)
+      val dictionary = Lemmas.load(path)
+      new SearchIndex(directory, DirectoryReader.open(directory), aliases, dictionary)
     catch
       case error: Exception =>
         directory.close()

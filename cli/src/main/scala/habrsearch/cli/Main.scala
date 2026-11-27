@@ -10,8 +10,12 @@ object Main:
   def main(args: Array[String]): Unit =
     try
       args.toList match
-        case "index" :: source :: output :: Nil =>
-          val count = IndexBuilder.build(Path.of(source), Path.of(output))
+        case "index" :: source :: output :: options =>
+          val lemmas = options match
+            case Nil => None
+            case "--lemmas" :: path :: Nil => Some(Path.of(path))
+            case _ => throw new IllegalArgumentException("Ожидается --lemmas <словарь>")
+          val count = IndexBuilder.build(Path.of(source), Path.of(output), lemmas)
           println(s"Проиндексировано статей: $count")
         case "search" :: directory :: words if words.nonEmpty =>
           Using.resource(SearchIndex.open(Path.of(directory))) { index =>

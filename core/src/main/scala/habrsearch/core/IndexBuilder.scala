@@ -22,13 +22,14 @@ object IndexBuilder:
     config
 
   /** Publishes the complete generation at a new path. Existing readers keep their index. */
-  def build(source: Path, destination: Path): Int =
+  def build(source: Path, destination: Path, lemmaDictionary: Option[Path] = None): Int =
     val target = destination.toAbsolutePath.normalize()
     require(Files.notExists(target), s"Каталог индекса уже существует: $target")
     val parent = Files.createDirectories(target.getParent)
     val building = Files.createTempDirectory(parent, ".habr-index-")
     try
-      val count = write(source, building)
+      lemmaDictionary.foreach(path => Files.copy(path, building.resolve(Lemmas.Dictionary)))
+      val count = write(source, building, Lemmas.load(building))
       Files.move(building, target, StandardCopyOption.ATOMIC_MOVE)
       count
     finally
@@ -37,10 +38,10 @@ object IndexBuilder:
           paths.sorted(java.util.Comparator.reverseOrder()).forEach(path => Files.delete(path))
         }
 
-  private def write(source: Path, target: Path): Int =
+  private def write(source: Path, target: Path, lemmas: Option[Map[String, String]]): Int =
     val facets = facetsConfig()
     Using.Manager { use =>
-      val analyzer = use(CodeSearch.analyzer(indexing = true))
+      val analyzer = use(Lemmas.wrap(CodeSearch.analyzer(indexing = true), lemmas))
       val directory = use(FSDirectory.open(target))
       val config = new IndexWriterConfig(analyzer).setSimilarity(new BM25Similarity())
       val writer = use(new IndexWriter(directory, config))
@@ -49,7 +50,7 @@ object IndexBuilder:
       val count = Corpus.read(source) { articles =>
         articles.foldLeft(0) { (count, article) =>
           require(seen.add(article.id), s"Повторяющийся ID статьи: ${article.id}")
-          val block = article.passages.map(passageDocument(article.id, _)) :+ facets.build(articleDocument(article))
+          val block = article.passages.map(passageDocument(article.id, _)) :+ facets.build(articleDocument(article, lemmas.nonEmpty))
           writer.addDocuments(block.asJava)
           expansions.observe(article)
           count + 1
@@ -61,13 +62,16 @@ object IndexBuilder:
       count
     }.get
 
-  private def articleDocument(article: CorpusArticle): Document =
+  private def articleDocument(article: CorpusArticle, withLemmas: Boolean): Document =
     val document = new Document()
     document.add(new StringField("kind", "article", Store.NO))
     document.add(new StringField("article_id", article.id, Store.YES))
     document.add(new StringField("canonical_url", article.canonical_url, Store.YES))
     document.add(new TextField("title", article.title, Store.YES))
     document.add(new TextField("body", article.body, Store.YES))
+    if withLemmas then
+      document.add(new TextField(Lemmas.Title, article.title, Store.YES))
+      document.add(new TextField(Lemmas.Body, article.body, Store.YES))
     document.add(new TextField("spell_text", article.title + "\n" + article.body, Store.NO))
     document.add(new StoredField("published_at", article.published_at))
     addNumber(document, "published_millis", Instant.parse(article.published_at).toEpochMilli)
