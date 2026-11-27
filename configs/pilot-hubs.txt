@@ -1,0 +1,10 @@
+https://habr.com/ru/hubs/java/articles/top/alltime/page10/
+https://habr.com/ru/hubs/python/articles/top/alltime/page10/
+https://habr.com/ru/hubs/sys_admin/articles/top/alltime/page10/
+https://habr.com/ru/hubs/db_admins/articles/top/alltime/page10/
+https://habr.com/ru/hubs/machine_learning/articles/top/alltime/page10/
+https://habr.com/ru/hubs/java/articles/
+https://habr.com/ru/hubs/python/articles/
+https://habr.com/ru/hubs/sys_admin/articles/
+https://habr.com/ru/hubs/db_admins/articles/
+https://habr.com/ru/hubs/machine_learning/articles/
