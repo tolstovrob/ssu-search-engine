@@ -6,11 +6,13 @@ import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
-enum SearchMode(val id: String, val fixesLayout: Boolean, val expandsScripts: Boolean):
+enum SearchMode(val id: String, val fixesLayout: Boolean, val expandsScripts: Boolean, val usesCode: Boolean = false):
   case Baseline extends SearchMode("bm25", false, false)
   case Layout extends SearchMode("layout", true, false)
   case Translit extends SearchMode("translit", false, true)
   case Lexical extends SearchMode("lexical", true, true)
+  case Code extends SearchMode("code", false, false, true)
+  case Technical extends SearchMode("technical", true, true, true)
 
 object SearchMode:
   def parse(value: String): SearchMode =

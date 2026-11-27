@@ -47,8 +47,10 @@ async function api(path, data) {
   return value;
 }
 
-function snippet(html) {
-  const paragraph = element('p', undefined, 'snippet');
+function snippet(html, kind) {
+  const paragraph = kind === 'code'
+    ? element('pre', undefined, 'snippet code-snippet')
+    : element('p', undefined, 'snippet');
   const template = document.createElement('template');
   template.innerHTML = html;
   for (const child of template.content.childNodes) {
@@ -161,7 +163,7 @@ function renderHit(hit, text, activeFilters, mode) {
     })));
     actions.append(element('span', `BM25 ${number.format(hit.score)}`, 'hit-score'));
   }
-  row.append(meta, title, snippet(hit.snippet), actions);
+  row.append(meta, title, snippet(hit.snippet, hit.snippet_kind), actions);
   return row;
 }
 

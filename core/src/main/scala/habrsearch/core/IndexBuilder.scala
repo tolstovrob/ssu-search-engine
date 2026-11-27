@@ -1,6 +1,5 @@
 package habrsearch.core
 
-import org.apache.lucene.analysis.ru.RussianAnalyzer
 import org.apache.lucene.document.*
 import org.apache.lucene.document.Field.Store
 import org.apache.lucene.facet.FacetsConfig
@@ -41,7 +40,7 @@ object IndexBuilder:
   private def write(source: Path, target: Path): Int =
     val facets = facetsConfig()
     Using.Manager { use =>
-      val analyzer = use(new RussianAnalyzer())
+      val analyzer = use(CodeSearch.analyzer(indexing = true))
       val directory = use(FSDirectory.open(target))
       val config = new IndexWriterConfig(analyzer).setSimilarity(new BM25Similarity())
       val writer = use(new IndexWriter(directory, config))
@@ -74,7 +73,7 @@ object IndexBuilder:
     document.add(new StoredField("fetched_at", article.fetched_at))
     document.add(new StringField("content_hash", article.content_hash, Store.NO))
     article.author.foreach(value => document.add(new StringField("author", value, Store.YES)))
-    article.code_blocks.foreach(code => document.add(new StoredField("code_blocks", code)))
+    CodeSearch.add(document, article.code_blocks)
     for (dimension, values) <- Vector("hubs" -> article.hubs, "tags" -> article.tags); value <- values.distinct do
       document.add(new StringField(dimension, value, Store.YES))
       document.add(new SortedSetDocValuesFacetField(dimension, value))

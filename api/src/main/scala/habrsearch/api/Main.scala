@@ -132,7 +132,10 @@ object Main:
           val request = read[ExplainRequest](exchange)
           found(index.explain(request.query, request.id, request.filters.getOrElse(SearchFilters()),
             SearchMode.parse(request.mode.getOrElse("bm25")))
-            .map(value => Json.obj("explanation" -> value.take(1800).asJson)))
+            .map(value => {
+              val preview = value.take(4000)
+              Json.obj("explanation" -> preview.asJson, "truncated" -> (value.length > preview.length).asJson)
+            }))
         case ("GET", List("", "v1", "documents", article)) =>
           val start = offset(exchange)
           found(index.document(article, start).map(_.asJson))

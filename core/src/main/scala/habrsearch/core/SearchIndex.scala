@@ -1,7 +1,6 @@
 package habrsearch.core
 
 import io.circe.Encoder
-import org.apache.lucene.analysis.ru.RussianAnalyzer
 import org.apache.lucene.analysis.tokenattributes.CharTermAttribute
 import org.apache.lucene.facet.{FacetsCollector, FacetsCollectorManager}
 import org.apache.lucene.facet.sortedset.{DefaultSortedSetDocValuesReaderState, SortedSetDocValuesFacetCounts}
@@ -20,7 +19,8 @@ import scala.util.Using
 
 final case class SearchHit(
     id: String, title: String, url: String, snippet: String, published_at: String,
-    hubs: Vector[String], tags: Vector[String], author: Option[String], rating: Option[Long], score: Float
+    hubs: Vector[String], tags: Vector[String], author: Option[String], rating: Option[Long], score: Float,
+    snippet_kind: String = "prose"
 ) derives Encoder.AsObject
 
 final case class FacetValue(value: String, count: Int) derives Encoder.AsObject
@@ -65,12 +65,16 @@ final class SearchIndex private (
 ) extends AutoCloseable:
   private val searcher = new IndexSearcher(reader)
   searcher.setSimilarity(new BM25Similarity())
-  private val analyzer = new RussianAnalyzer()
+  private val analyzer = CodeSearch.analyzer()
   private val analyzerQueries = new QueryBuilder(analyzer)
   private val articles = new TermQuery(new Term("kind", "article"))
   private val highlighter = UnifiedHighlighter.builder(searcher, analyzer)
     .withFormatter(new DefaultPassageFormatter("<mark>", "</mark>", " … ", true))
     .withMaxLength(50000).build()
+
+  private val codeHighlighter = UnifiedHighlighter.builder(searcher, analyzer)
+    .withFormatter(new DefaultPassageFormatter("<mark>", "</mark>", " … ", true))
+    .withMaxLength(50000).withMaxNoHighlightPassages(0).build()
 
   private lazy val facetState = Option(FieldInfos.getMergedFieldInfos(reader)
     .fieldInfo(org.apache.lucene.facet.FacetsConfig.DEFAULT_INDEX_FIELD_NAME))
@@ -83,7 +87,7 @@ final class SearchIndex private (
     require(text.length <= 512, "Запрос длиннее 512 символов")
     require(limit >= 1 && limit <= 100, "Лимит должен быть от 1 до 100")
     val expansions = if filterOnly then Vector.empty else expanded(text, mode)
-    val query = buildQuery(text, filters, filterOnly, expansions)
+    val query = buildQuery(text, filters, filterOnly, expansions, mode)
     val dateOrder = new Sort(new SortField("published_millis", SortField.Type.LONG, true), SortField.FIELD_DOC)
     val (top, facets) =
       if withFacets then
@@ -98,15 +102,27 @@ final class SearchIndex private (
           else searcher.search(query, limit)
         (result, Map.empty[String, Vector[FacetValue]])
     val snippets = highlighter.highlight("body", query, top)
+    val codeSnippets =
+      if mode.usesCode && !filterOnly && top.scoreDocs.nonEmpty then
+        val parts = codeHighlighter.highlight(CodeSearch.Parts, query, top)
+        if CodeSearch.quotedPhrases(text).isEmpty then parts
+        else
+          val literals = codeHighlighter.highlight(CodeSearch.Phrase, query, top)
+          parts.zip(literals).map((part, literal) => Option(literal).getOrElse(part))
+      else Array.empty[String]
     val stored = searcher.storedFields()
-    val hits = top.scoreDocs.iterator.zip(snippets).map { (matchDoc, snippet) =>
-      val document = stored.document(matchDoc.doc)
+    val hitFields = Set("article_id", "title", "canonical_url", "published_at", "hubs", "tags", "author", "rating").asJava
+    val hits = top.scoreDocs.iterator.zip(snippets).zipWithIndex.map { case ((matchDoc, prose), offset) =>
+      val document = stored.document(matchDoc.doc, hitFields)
+      val code = codeSnippets.lift(offset).flatMap(Option(_))
+      val snippet = code.orElse(Option(prose)).getOrElse("")
       SearchHit(
         document.get("article_id"), document.get("title"), document.get("canonical_url"),
-        boundedSnippet(Option(snippet).getOrElse("")),
+        boundedSnippet(snippet),
         document.get("published_at"), document.getValues("hubs").toVector,
         document.getValues("tags").toVector, Option(document.get("author")),
-        Option(document.getField("rating")).map(_.numericValue().longValue()), matchDoc.score
+        Option(document.getField("rating")).map(_.numericValue().longValue()), matchDoc.score,
+        if code.nonEmpty then "code" else "prose"
       )
     }.toVector
     SearchResponse(hits, facets, expansions)
@@ -119,7 +135,7 @@ final class SearchIndex private (
       .add(articles, BooleanClause.Occur.FILTER)
       .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
     searcher.search(selector, 1).scoreDocs.headOption
-      .map(found => searcher.explain(buildQuery(text, filters, false, expanded(text, mode)), found.doc).toString)
+      .map(found => searcher.explain(buildQuery(text, filters, false, expanded(text, mode), mode), found.doc).toString)
 
   def document(id: String, offset: Int): Option[DocumentSummary] =
     require(offset >= 0 && offset <= 10000, "Некорректное смещение")
@@ -175,17 +191,21 @@ final class SearchIndex private (
         stream.end()
         val analyzed = terms.result()
         analyzed.size == 1 && (reader.docFreq(new Term("title", analyzed.head)) > 0 ||
-          reader.docFreq(new Term("body", analyzed.head)) > 0)
+          reader.docFreq(new Term("body", analyzed.head)) > 0 ||
+          (mode.usesCode && reader.docFreq(new Term(CodeSearch.Parts, text.toLowerCase(java.util.Locale.ROOT))) > 0))
       })
-    QueryExpansion.variants(text, mode, aliases, exists)
+    QueryExpansion.variants(if mode.usesCode then CodeSearch.unquoted(text) else text, mode, aliases, exists)
 
   private def buildQuery(
-      text: String, filters: SearchFilters, filterOnly: Boolean, expansions: Vector[Expansion]
+      text: String, filters: SearchFilters, filterOnly: Boolean, expansions: Vector[Expansion], mode: SearchMode
   ): Query =
     val matches = new BooleanQuery.Builder()
-    Option(analyzerQueries.createBooleanQuery("title", text))
+    val prose = if mode.usesCode then CodeSearch.unquoted(text) else text
+    val literals = if mode.usesCode then CodeSearch.quotedPhrases(text) else Vector.empty
+    if mode.usesCode then CodeSearch.addUnquoted(matches, analyzerQueries, prose)
+    Option(analyzerQueries.createBooleanQuery("title", prose))
       .foreach(query => matches.add(new BoostQuery(query, 2f), BooleanClause.Occur.SHOULD))
-    Option(analyzerQueries.createBooleanQuery("body", text))
+    Option(analyzerQueries.createBooleanQuery("body", prose))
       .foreach(matches.add(_, BooleanClause.Occur.SHOULD))
     for alternative <- expansions do
       for field <- Vector("title", "body") do
@@ -193,8 +213,19 @@ final class SearchIndex private (
           val weight = if field == "title" then 1.10f else 0.55f
           matches.add(new BoostQuery(matching, weight), BooleanClause.Occur.SHOULD)
         }
+    if mode.usesCode then
+      expansions.foreach { alternative =>
+        Option(analyzerQueries.createBooleanQuery(CodeSearch.Parts, alternative.to)).foreach { matching =>
+          matches.add(new BoostQuery(matching, 0.715f), BooleanClause.Occur.SHOULD)
+        }
+      }
     val query = new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
-    if !filterOnly then query.add(matches.build(), BooleanClause.Occur.MUST)
+    if !filterOnly then
+      val optional = matches.build()
+      if literals.isEmpty then query.add(optional, BooleanClause.Occur.MUST)
+      else
+        literals.foreach(phrase => query.add(CodeSearch.literal(analyzerQueries, phrase), BooleanClause.Occur.MUST))
+        if !optional.clauses().isEmpty then query.add(optional, BooleanClause.Occur.SHOULD)
     require(filters.hubs.size <= 10 && filters.hubs.forall(_.matches("[A-Za-z0-9_-]{1,80}")), "Некорректные хабы")
     if filters.hubs.nonEmpty then
       val hubs = new BooleanQuery.Builder()
@@ -223,7 +254,8 @@ final class SearchIndex private (
   private def boundedSnippet(html: String): String =
     if html.length <= 400 then html
     else
-      val prefix = html.take(391)
+      val end = if Character.isHighSurrogate(html.charAt(390)) then 390 else 391
+      val prefix = html.take(end)
       val openTag = prefix.lastIndexOf('<')
       val openEntity = prefix.lastIndexOf('&')
       val cleanTag = if openTag > prefix.lastIndexOf('>') then prefix.take(openTag) else prefix
