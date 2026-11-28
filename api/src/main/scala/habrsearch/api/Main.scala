@@ -128,7 +128,7 @@ object Main:
           val millis = (System.nanoTime() - start) / 1e6
           val envelope = Json.obj("request_id" -> id.asJson, "snapshot" -> snapshot.asJson, "mode" -> mode.id.asJson,
             "applied_filters" -> filters.asJson, "timings_ms" -> Json.obj("search" -> millis.asJson),
-            "facets" -> result.facets.asJson, "expansions" -> result.expansions.asJson, "facet_scope" -> result.facet_scope.asJson, "fallback" -> result.fallback.asJson)
+            "facets" -> result.facets.asJson, "expansions" -> result.expansions.asJson, "facet_scope" -> result.facet_scope.asJson, "fallback" -> result.fallback.asJson, "similar_available" -> index.hasVectors.asJson)
           val response = result.hits.inits.map(hits => envelope.deepMerge(Json.obj("hits" -> hits.asJson)))
             .find(_.noSpaces.getBytes(UTF_8).length <= 65536)
           response.fold(error(413, "Выдача превышает допустимый размер"))(send(200, _))
@@ -140,6 +140,9 @@ object Main:
               val preview = value.take(4000)
               Json.obj("explanation" -> preview.asJson, "truncated" -> (value.length > preview.length).asJson)
             }))
+        case ("GET", List("", "v1", "documents", article, "similar")) =>
+          val limit = param(exchange, "limit").map(_.toInt).getOrElse(5)
+          found(index.similar(article, limit).map(hits => Json.obj("hits" -> hits.asJson)))
         case ("GET", List("", "v1", "documents", article)) =>
           val start = offset(exchange)
           found(index.document(article, start).map(_.asJson))

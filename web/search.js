@@ -143,7 +143,24 @@ function showDocument(hit, offset = 0) {
   });
 }
 
-function renderHit(hit, text, activeFilters, mode) {
+function showSimilar(hit) {
+  show('Похожие статьи', async () => {
+    const response = await api(`/v1/documents/${encodeURIComponent(hit.id)}/similar`);
+    if (!response.hits.length) return [element('p', 'Похожие статьи не найдены.')];
+    const list = element('ol', undefined, 'similar-list');
+    for (const candidate of response.hits) {
+      const row = element('li');
+      row.append(original(candidate.url, candidate.title), snippet(candidate.snippet, candidate.snippet_kind));
+      if (candidate.passage_id) {
+        row.append(button('Найденный фрагмент', () => showPassage(candidate.passage_id, candidate.passage_offset || 0)));
+      }
+      list.append(row);
+    }
+    return [list];
+  });
+}
+
+function renderHit(hit, text, activeFilters, mode, similarAvailable) {
   const row = element('li');
   const meta = element('p', undefined, 'hit-meta');
   const published = element('time', date.format(new Date(hit.published_at)));
@@ -157,6 +174,7 @@ function renderHit(hit, text, activeFilters, mode) {
   const actions = element('div', undefined, 'hit-actions');
   if (hit.passage_id) actions.append(button('Найденный фрагмент', () => showPassage(hit.passage_id, hit.passage_offset || 0)));
   actions.append(button('Фрагменты', () => showDocument(hit)));
+  if (similarAvailable) actions.append(button('Похожие', () => showSimilar(hit)));
   if (text) {
     actions.append(button('Почему этот результат', () => show('Почему этот результат', async () => {
       const value = await api('/v1/explain', { query: text, filters: activeFilters, id: hit.id, mode });
@@ -189,7 +207,7 @@ async function search() {
     const route = text ? 'search' : 'filter';
     const response = await api(`/v1/${route}`, { query: text, filters: activeFilters, mode });
     if (version !== requestVersion) return;
-    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters, response.fallback ? "bm25" : mode)));
+    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters, response.fallback ? "bm25" : mode, response.similar_available)));
     renderFacets(response.facets.hubs || [], byId('hubs'), true);
     renderFacets(response.facets.tags || [], byId('tags'), false);
     byId('snapshot').textContent = response.snapshot;

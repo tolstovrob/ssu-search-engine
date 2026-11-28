@@ -8,7 +8,7 @@ import org.apache.lucene.analysis.tokenattributes.CharTermAttribute
 import org.apache.lucene.facet.{FacetsCollector, FacetsCollectorManager}
 import org.apache.lucene.facet.sortedset.{DefaultSortedSetDocValuesReaderState, SortedSetDocValuesFacetCounts}
 import org.apache.lucene.document.LongPoint
-import org.apache.lucene.index.{DirectoryReader, FieldInfos, Term}
+import org.apache.lucene.index.{DirectoryReader, FieldInfos, ReaderUtil, Term}
 import org.apache.lucene.search.*
 import org.apache.lucene.search.uhighlight.{DefaultPassageFormatter, UnifiedHighlighter}
 import org.apache.lucene.search.similarities.BM25Similarity
@@ -137,10 +137,30 @@ final class SearchIndex private (
 
   private def vectorHits(text: String, filters: SearchFilters): Vector[SearchHit] =
     val manifest = vectors.getOrElse(throw new EmbeddingUnavailable("Откройте индекс с векторами E5"))
+    nearest(SemanticSearch.embed(text, manifest), filters)
+
+  def similar(id: String, limit: Int = 5): Option[Vector[SearchHit]] =
+    require(limit >= 1 && limit <= 10, "Лимит похожих статей должен быть от 1 до 10")
+    if vectors.isEmpty then throw new EmbeddingUnavailable("Откройте индекс с векторами E5")
+    val selector = new TermQuery(new Term("chunk_id", s"$id-v-0"))
+    searcher.search(selector, 1).scoreDocs.headOption.flatMap { found =>
+      val leaves = reader.leaves()
+      val leaf = leaves.get(ReaderUtil.subIndex(found.doc, leaves))
+      val localId = found.doc - leaf.docBase
+      val embeddings = leaf.reader().getFloatVectorValues(VectorArchive.FieldName)
+      Option.when(embeddings != null && embeddings.advance(localId) == localId) {
+        nearest(embeddings.vectorValue().clone(), SearchFilters(), Some(id)).take(limit)
+      }
+    }
+
+  def hasVectors: Boolean = vectors.nonEmpty
+
+  private def nearest(vector: Array[Float], filters: SearchFilters, exclude: Option[String] = None): Vector[SearchHit] =
     val filter = new BooleanQuery.Builder()
       .add(new TermQuery(new Term("kind", "chunk")), BooleanClause.Occur.FILTER)
     addFilters(filter, filters, "chunk_")
-    val query = new KnnFloatVectorQuery(VectorArchive.FieldName, SemanticSearch.embed(text, manifest), 300, filter.build())
+    exclude.foreach(id => filter.add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.MUST_NOT))
+    val query = new KnnFloatVectorQuery(VectorArchive.FieldName, vector, 300, filter.build())
     val stored = searcher.storedFields()
     val seen = scala.collection.mutable.Set.empty[String]
     val chunks = searcher.search(query, 300).scoreDocs.iterator.map { point =>

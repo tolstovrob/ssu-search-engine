@@ -154,3 +154,6 @@ dialog::backdrop { background: #13141666; }
 .query-options select { min-height: 32px; border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }
 
 .code-snippet { white-space: pre-wrap; background: var(--raised); padding: 8px 10px; }
+
+#details-content .similar-list li { margin-block: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+#details-content .similar-list p { margin: 4px 0; }
