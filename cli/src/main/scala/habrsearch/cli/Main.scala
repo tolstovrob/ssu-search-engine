@@ -22,6 +22,7 @@ object Main:
           Using.resource(SearchIndex.open(Path.of(directory))) { index =>
             val (mode, query) = queryArgs(words)
             val response = index.search(query, withFacets = true, mode = mode)
+            response.fallback.foreach(note => System.err.println(note))
             if response.expansions.nonEmpty then
               println(response.expansions.map(e => s"${e.from} → ${e.to}").mkString("Варианты: ", ", ", ""))
             if response.hits.isEmpty then println("Совпадений нет")

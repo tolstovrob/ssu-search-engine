@@ -1,7 +1,7 @@
 package habrsearch.api
 
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
-import habrsearch.core.{SearchFilters, SearchIndex, SearchMode}
+import habrsearch.core.{EmbeddingUnavailable, SearchFilters, SearchIndex, SearchMode}
 import io.circe.{Decoder, Json}
 import io.circe.parser.decode
 import io.circe.syntax.*
@@ -128,7 +128,7 @@ object Main:
           val millis = (System.nanoTime() - start) / 1e6
           val envelope = Json.obj("request_id" -> id.asJson, "snapshot" -> snapshot.asJson, "mode" -> mode.id.asJson,
             "applied_filters" -> filters.asJson, "timings_ms" -> Json.obj("search" -> millis.asJson),
-            "facets" -> result.facets.asJson, "expansions" -> result.expansions.asJson)
+            "facets" -> result.facets.asJson, "expansions" -> result.expansions.asJson, "facet_scope" -> result.facet_scope.asJson, "fallback" -> result.fallback.asJson)
           val response = result.hits.inits.map(hits => envelope.deepMerge(Json.obj("hits" -> hits.asJson)))
             .find(_.noSpaces.getBytes(UTF_8).length <= 65536)
           response.fold(error(413, "Выдача превышает допустимый размер"))(send(200, _))
@@ -149,6 +149,7 @@ object Main:
     catch
       case issue: IllegalArgumentException => error(400, issue.getMessage)
       case issue: DateTimeException => error(400, issue.getMessage)
+      case issue: EmbeddingUnavailable => error(503, issue.getMessage)
       case NonFatal(issue) =>
         System.err.println(s"$id ${issue.getClass.getSimpleName}: ${issue.getMessage}")
         error(500, "Ошибка сервера")

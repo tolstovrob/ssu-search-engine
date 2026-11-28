@@ -90,6 +90,10 @@ private[core] object VectorArchive:
     require(math.abs(norm - 1.0) < 0.001, "Вектор должен иметь единичную длину")
     values.toArray
 
+  def manifest(path: Path): Option[VectorManifest] =
+    val file = path.resolve(ManifestFile)
+    Option.when(Files.isRegularFile(file))(decodeLine[VectorManifest](file, Files.readString(file) -> 0))
+
   private def decodeLine[A: Decoder](file: Path, row: (String, Int)): A =
     val (line, index) = row
     decode[A](line).fold(error => throw new IllegalArgumentException(s"$file:${index + 1}: ${error.getMessage}", error), identity)

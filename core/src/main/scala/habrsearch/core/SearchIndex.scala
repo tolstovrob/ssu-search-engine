@@ -1,6 +1,9 @@
 package habrsearch.core
 
 import io.circe.Encoder
+import io.circe.parser.decode
+import org.apache.lucene.search.highlight.SimpleHTMLEncoder
+import org.apache.lucene.util.BytesRef
 import org.apache.lucene.analysis.tokenattributes.CharTermAttribute
 import org.apache.lucene.facet.{FacetsCollector, FacetsCollectorManager}
 import org.apache.lucene.facet.sortedset.{DefaultSortedSetDocValuesReaderState, SortedSetDocValuesFacetCounts}
@@ -20,13 +23,15 @@ import scala.util.Using
 final case class SearchHit(
     id: String, title: String, url: String, snippet: String, published_at: String,
     hubs: Vector[String], tags: Vector[String], author: Option[String], rating: Option[Long], score: Float,
-    snippet_kind: String = "prose"
+    snippet_kind: String = "prose", passage_id: Option[String] = None,
+    passage_offset: Option[Int] = None, chunk_id: Option[String] = None, ranking: Option[Ranking] = None
 ) derives Encoder.AsObject
 
 final case class FacetValue(value: String, count: Int) derives Encoder.AsObject
 
 final case class SearchResponse(
-    hits: Vector[SearchHit], facets: Map[String, Vector[FacetValue]], expansions: Vector[Expansion] = Vector.empty
+    hits: Vector[SearchHit], facets: Map[String, Vector[FacetValue]], expansions: Vector[Expansion] = Vector.empty,
+    facet_scope: String = "matches", fallback: Option[String] = None
 )
     derives Encoder.AsObject
 
@@ -63,7 +68,8 @@ final class SearchIndex private (
     reader: DirectoryReader,
     aliases: Map[String, Vector[String]],
     lemmas: Option[Map[String, String]],
-    suggestions: Option[Suggestions]
+    suggestions: Option[Suggestions],
+    vectors: Option[VectorManifest]
 ) extends AutoCloseable:
   private val searcher = new IndexSearcher(reader)
   searcher.setSimilarity(new BM25Similarity())
@@ -92,6 +98,74 @@ final class SearchIndex private (
   ): SearchResponse =
     require(text.length <= 512, "Запрос длиннее 512 символов")
     require(limit >= 1 && limit <= 100, "Лимит должен быть от 1 до 100")
+    if !filterOnly && (mode == SearchMode.VectorSearch || mode == SearchMode.Hybrid) then
+      semantic(text.trim, limit, filters, withFacets, mode)
+    else lexical(text, limit, withFacets, filters, filterOnly, mode)
+
+  private val hitFields = Set("article_id", "title", "canonical_url", "published_at", "hubs", "tags", "author", "rating").asJava
+
+  private def hit(document: org.apache.lucene.document.Document, score: Float, snippet: String, kind: String): SearchHit =
+    SearchHit(document.get("article_id"), document.get("title"), document.get("canonical_url"),
+      boundedSnippet(snippet), document.get("published_at"), document.getValues("hubs").toVector,
+      document.getValues("tags").toVector, Option(document.get("author")),
+      Option(document.getField("rating")).map(_.numericValue().longValue()), score, kind)
+
+  private def semantic(
+      text: String, limit: Int, filters: SearchFilters, withFacets: Boolean, mode: SearchMode
+  ): SearchResponse =
+    if text.isEmpty then return SearchResponse(Vector.empty, Map.empty, facet_scope = "candidates")
+    val candidates = try vectorHits(text, filters)
+    catch
+      case issue: EmbeddingUnavailable if mode == SearchMode.Hybrid =>
+        return lexical(text, limit, withFacets, filters, false, SearchMode.Baseline)
+          .copy(fallback = Some(s"BM25: ${issue.getMessage}"))
+    val words =
+      if mode == SearchMode.Hybrid then lexical(text, 100, false, filters, false, SearchMode.Baseline).hits
+      else Vector.empty
+    val hits = if mode == SearchMode.Hybrid then SemanticSearch.fuse(words, candidates, limit) else candidates.take(limit)
+    val facets = if withFacets then candidateFacets((words ++ candidates).map(_.id).distinct) else Map.empty
+    SearchResponse(hits, facets, facet_scope = "candidates")
+
+  private def parents(ids: Vector[String]): Query =
+    new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
+      .add(new TermInSetQuery("article_id", ids.map(id => new BytesRef(id)).asJava), BooleanClause.Occur.FILTER)
+      .build()
+
+  private def candidateFacets(ids: Vector[String]): Map[String, Vector[FacetValue]] =
+    if ids.isEmpty then Map.empty
+    else collectFacets(FacetsCollectorManager.search(searcher, parents(ids), 1, new FacetsCollectorManager()).facetsCollector())
+
+  private def vectorHits(text: String, filters: SearchFilters): Vector[SearchHit] =
+    val manifest = vectors.getOrElse(throw new EmbeddingUnavailable("Откройте индекс с векторами E5"))
+    val filter = new BooleanQuery.Builder()
+      .add(new TermQuery(new Term("kind", "chunk")), BooleanClause.Occur.FILTER)
+    addFilters(filter, filters, "chunk_")
+    val query = new KnnFloatVectorQuery(VectorArchive.FieldName, SemanticSearch.embed(text, manifest), 300, filter.build())
+    val stored = searcher.storedFields()
+    val seen = scala.collection.mutable.Set.empty[String]
+    val chunks = searcher.search(query, 300).scoreDocs.iterator.map { point =>
+      (stored.document(point.doc), point.score)
+    }.filter((doc, _) => seen.add(doc.get("article_id"))).take(100).toVector
+    if chunks.isEmpty then Vector.empty
+    else
+      val ids = chunks.map(_._1.get("article_id"))
+      val metadata = searcher.search(parents(ids), ids.size).scoreDocs.iterator.map { point =>
+        val doc = stored.document(point.doc, hitFields)
+        doc.get("article_id") -> doc
+      }.toMap
+      chunks.zipWithIndex.flatMap { case ((chunk, score), position) =>
+        val id = chunk.get("article_id")
+        val span = decode[Vector[ChunkSpan]](chunk.get("chunk_spans")).toOption.flatMap(_.headOption)
+        metadata.get(id).map { doc =>
+          hit(doc, score, SimpleHTMLEncoder.htmlEncode(chunk.get("chunk_text").take(400)), "semantic")
+            .copy(passage_id = span.map(_.passage_id), passage_offset = span.map(_.start_utf16),
+              chunk_id = Some(chunk.get("chunk_id")), ranking = Some(Ranking(None, Some(position + 1), Some(score))))
+        }
+      }
+
+  private def lexical(
+      text: String, limit: Int, withFacets: Boolean, filters: SearchFilters, filterOnly: Boolean, mode: SearchMode
+  ): SearchResponse =
     val expansions = if filterOnly then Vector.empty else expanded(text, mode)
     val query = buildQuery(text, filters, filterOnly, expansions, mode)
     val dateOrder = new Sort(new SortField("published_millis", SortField.Type.LONG, true), SortField.FIELD_DOC)
@@ -117,19 +191,10 @@ final class SearchIndex private (
           parts.zip(literals).map((part, literal) => Option(literal).getOrElse(part))
       else Array.empty[String]
     val stored = searcher.storedFields()
-    val hitFields = Set("article_id", "title", "canonical_url", "published_at", "hubs", "tags", "author", "rating").asJava
     val hits = top.scoreDocs.iterator.zip(snippets).zipWithIndex.map { case ((matchDoc, prose), offset) =>
       val document = stored.document(matchDoc.doc, hitFields)
       val code = codeSnippets.lift(offset).flatMap(Option(_))
-      val snippet = code.orElse(Option(prose)).getOrElse("")
-      SearchHit(
-        document.get("article_id"), document.get("title"), document.get("canonical_url"),
-        boundedSnippet(snippet),
-        document.get("published_at"), document.getValues("hubs").toVector,
-        document.getValues("tags").toVector, Option(document.get("author")),
-        Option(document.getField("rating")).map(_.numericValue().longValue()), matchDoc.score,
-        if code.nonEmpty then "code" else "prose"
-      )
+      hit(document, matchDoc.score, code.orElse(Option(prose)).getOrElse(""), if code.nonEmpty then "code" else "prose")
     }.toVector
     SearchResponse(hits, facets, expansions)
 
@@ -137,6 +202,13 @@ final class SearchIndex private (
       text: String, id: String, filters: SearchFilters = SearchFilters(), mode: SearchMode = SearchMode.Baseline
   ): Option[String] =
     require(text.length <= 512, "Запрос длиннее 512 символов")
+    if mode == SearchMode.VectorSearch || mode == SearchMode.Hybrid then
+      val results = search(text, 100, filters = filters, mode = mode)
+      return results.hits.find(_.id == id).map { hit =>
+        val detail = hit.ranking.map(value =>
+          s"Ранг BM25: ${value.bm25_rank.fold("—")(_.toString)}; ранг вектора: ${value.vector_rank.fold("—")(_.toString)}; сходство Lucene: ${value.vector_score.fold("—")(_.toString)}")
+        (Vector(s"${mode.id}: ${hit.score}") ++ detail ++ hit.chunk_id.map(chunk => s"Лучший чанк: $chunk") ++ results.fallback).mkString("\n")
+      }
     val selector = new BooleanQuery.Builder()
       .add(articles, BooleanClause.Occur.FILTER)
       .add(new TermQuery(new Term("article_id", id)), BooleanClause.Occur.FILTER).build()
@@ -244,20 +316,23 @@ final class SearchIndex private (
       else
         literals.foreach(phrase => query.add(CodeSearch.literal(analyzerQueries, phrase), BooleanClause.Occur.MUST))
         if !optional.clauses().isEmpty then query.add(optional, BooleanClause.Occur.SHOULD)
+    addFilters(query, filters, "")
+    query.build()
+
+  private def addFilters(query: BooleanQuery.Builder, filters: SearchFilters, prefix: String): Unit =
     require(filters.hubs.size <= 10 && filters.hubs.forall(_.matches("[A-Za-z0-9_-]{1,80}")), "Некорректные хабы")
     if filters.hubs.nonEmpty then
       val hubs = new BooleanQuery.Builder()
-      filters.hubs.distinct.foreach(hub => hubs.add(new TermQuery(new Term("hubs", hub)), BooleanClause.Occur.SHOULD))
+      filters.hubs.distinct.foreach(hub => hubs.add(new TermQuery(new Term(prefix + "hubs", hub)), BooleanClause.Occur.SHOULD))
       query.add(hubs.build(), BooleanClause.Occur.FILTER)
     def utcStart(date: LocalDate): Long = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli
     val from = filters.date_from.map(s => utcStart(LocalDate.parse(s))).getOrElse(Long.MinValue)
     val to = filters.date_to.map(s => utcStart(LocalDate.parse(s).plusDays(1)) - 1).getOrElse(Long.MaxValue)
     require(from <= to, "Начало диапазона позже окончания")
     if filters.date_from.nonEmpty || filters.date_to.nonEmpty then
-      query.add(LongPoint.newRangeQuery("published_millis", from, to), BooleanClause.Occur.FILTER)
+      query.add(LongPoint.newRangeQuery(prefix + "published_millis", from, to), BooleanClause.Occur.FILTER)
     filters.min_rating.foreach(rating =>
-      query.add(LongPoint.newRangeQuery("rating", rating, Long.MaxValue), BooleanClause.Occur.FILTER))
-    query.build()
+      query.add(LongPoint.newRangeQuery(prefix + "rating", rating, Long.MaxValue), BooleanClause.Occur.FILTER))
 
   private def collectFacets(collector: FacetsCollector): Map[String, Vector[FacetValue]] =
     facetState.map { state =>
@@ -302,7 +377,7 @@ object SearchIndex:
         try
           val loaded = suggestions.load()
           if !loaded then suggestions.close()
-          new SearchIndex(directory, reader, aliases, dictionary, Option.when(loaded)(suggestions))
+          new SearchIndex(directory, reader, aliases, dictionary, Option.when(loaded)(suggestions), VectorArchive.manifest(path))
         catch
           case error: Exception =>
             suggestions.close()

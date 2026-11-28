@@ -31,7 +31,9 @@ object Main:
           specs.take(10).foreach(spec => search.search(spec.query, 50, mode = mode))
           val rows = specs.map { spec =>
             val start = System.nanoTime()
-            val docs = search.search(spec.query, 50, mode = mode).hits.map(_.id)
+            val response = search.search(spec.query, 50, mode = mode)
+            require(response.fallback.isEmpty, response.fallback.getOrElse(""))
+            val docs = response.hits.map(_.id)
             Run(spec.id, docs, (System.nanoTime() - start) / 1e6)
           }
           write(output, rows)

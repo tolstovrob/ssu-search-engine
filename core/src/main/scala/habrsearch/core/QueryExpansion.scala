@@ -17,6 +17,9 @@ enum SearchMode(val id: String, val fixesLayout: Boolean, val expandsScripts: Bo
   case Code extends SearchMode("code", false, false, true)
   case Technical extends SearchMode("technical", true, true, true)
 
+  case VectorSearch extends SearchMode("vector", false, false)
+  case Hybrid extends SearchMode("hybrid", false, false)
+
 object SearchMode:
   def parse(value: String): SearchMode =
     values.find(_.id == value).getOrElse(throw new IllegalArgumentException(

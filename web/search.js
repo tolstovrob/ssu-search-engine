@@ -155,13 +155,16 @@ function renderHit(hit, text, activeFilters, mode) {
   const title = element('h3', undefined, 'hit-title');
   title.append(original(hit.url, hit.title));
   const actions = element('div', undefined, 'hit-actions');
+  if (hit.passage_id) actions.append(button('Найденный фрагмент', () => showPassage(hit.passage_id, hit.passage_offset || 0)));
   actions.append(button('Фрагменты', () => showDocument(hit)));
   if (text) {
-    actions.append(button('Почему этот результат', () => show('Оценка BM25', async () => {
+    actions.append(button('Почему этот результат', () => show('Почему этот результат', async () => {
       const value = await api('/v1/explain', { query: text, filters: activeFilters, id: hit.id, mode });
       return [element('pre', value.explanation)];
     })));
-    actions.append(element('span', `BM25 ${number.format(hit.score)}`, 'hit-score'));
+    const label = mode === 'hybrid' ? 'RRF' : mode === 'vector' ? 'Вектор' : 'BM25';
+    const score = mode === 'hybrid' ? hit.score.toFixed(4) : number.format(hit.score);
+    actions.append(element('span', `${label} ${score}`, 'hit-score'));
   }
   row.append(meta, title, snippet(hit.snippet, hit.snippet_kind), actions);
   return row;
@@ -186,7 +189,7 @@ async function search() {
     const route = text ? 'search' : 'filter';
     const response = await api(`/v1/${route}`, { query: text, filters: activeFilters, mode });
     if (version !== requestVersion) return;
-    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters, mode)));
+    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters, response.fallback ? "bm25" : mode)));
     renderFacets(response.facets.hubs || [], byId('hubs'), true);
     renderFacets(response.facets.tags || [], byId('tags'), false);
     byId('snapshot').textContent = response.snapshot;
@@ -196,6 +199,8 @@ async function search() {
     status.textContent = response.hits.length
       ? `Показано ${number.format(response.hits.length)} · ${number.format(response.timings_ms.search)} мс`
       : 'Совпадений нет';
+    if (response.facet_scope === 'candidates') status.textContent += ' · фасеты по кандидатам';
+    if (response.fallback) status.textContent += ` · ${response.fallback}`;
   } catch (error) {
     if (version !== requestVersion) return;
     results.replaceChildren();
