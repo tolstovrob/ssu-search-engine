@@ -8,7 +8,7 @@ import org.apache.lucene.analysis.tokenattributes.CharTermAttribute
 import org.apache.lucene.facet.{FacetsCollector, FacetsCollectorManager}
 import org.apache.lucene.facet.sortedset.{DefaultSortedSetDocValuesReaderState, SortedSetDocValuesFacetCounts}
 import org.apache.lucene.document.LongPoint
-import org.apache.lucene.index.{DirectoryReader, FieldInfos, ReaderUtil, Term}
+import org.apache.lucene.index.{DirectoryReader, FieldInfos, MultiTerms, ReaderUtil, Term}
 import org.apache.lucene.search.*
 import org.apache.lucene.search.uhighlight.{DefaultPassageFormatter, UnifiedHighlighter}
 import org.apache.lucene.search.similarities.BM25Similarity
@@ -183,6 +183,11 @@ final class SearchIndex private (
         nearest(embeddings.vectorValue().clone(), SearchFilters(), Some(id)).take(limit)
       }
     }
+
+  lazy val hubNames: Set[String] = Option(MultiTerms.getTerms(reader, "hubs")).fold(Set.empty[String]) { terms =>
+    val iterator = terms.iterator()
+    Iterator.continually(iterator.next()).takeWhile(_ != null).map(_.utf8ToString()).toSet
+  }
 
   def hasVectors: Boolean = vectors.nonEmpty
 

@@ -16,13 +16,15 @@ import scala.util.Using
 import scala.util.control.NonFatal
 
 final case class SearchRequest(
-    query: Option[String], limit: Option[Int], filters: Option[SearchFilters], mode: Option[String]
+    query: Option[String], limit: Option[Int], filters: Option[SearchFilters], mode: Option[String], parse_query: Option[Boolean]
 ) derives Decoder
 
 final case class ExplainRequest(query: String, id: String, filters: Option[SearchFilters], mode: Option[String]) derives Decoder
 
-object Main:
-  def main(args: Array[String]): Unit =
+@main def serve(args: String*): Unit = ApiServer.run(args)
+
+private object ApiServer:
+  def run(args: Seq[String]): Unit =
     require(args.length == 2 || args.length >= 5,
       "Команда: api/run <индекс> <порт> [<запросы> <пул> <каталог оценок> [прогон…]]")
     val review = Option.when(args.length >= 5)(new Review(args(2), args(3), args(4), args.drop(5).toList))
@@ -115,19 +117,26 @@ object Main:
           review.fold(error(503, "Укажите файлы разметки при запуске сервера")) { evaluator =>
             send(200, evaluator.metrics(param(exchange, "judge").getOrElse("local"), param(exchange, "run_id")))
           }
+        case ("POST", List("", "v1", "parse")) =>
+          val request = read[ParseRequest](exchange)
+          val parsed = QueryFilters.parse(request.query, index.hubNames)
+          send(200, parsed.copy(filters = QueryFilters.merge(request.filters.getOrElse(SearchFilters()), parsed.filters)).asJson)
         case ("POST", List("", "v1", route @ ("search" | "filter"))) =>
           val request = read[SearchRequest](exchange)
           val mode = SearchMode.parse(request.mode.getOrElse("bm25"))
           val limit = request.limit.getOrElse(10)
           require(limit >= 1 && limit <= 20, "Лимит должен быть от 1 до 20")
-          val query = request.query.getOrElse("")
-          val filters = request.filters.getOrElse(SearchFilters())
+          val original = request.query.getOrElse("")
+          val parsed = Option.when(request.parse_query.contains(true))(QueryFilters.parse(original, index.hubNames))
+          val query = parsed.map(_.query).getOrElse(original)
+          val filters = QueryFilters.merge(request.filters.getOrElse(SearchFilters()),
+            parsed.map(_.filters).getOrElse(SearchFilters()))
           val start = System.nanoTime()
           val result = index.search(query, limit, withFacets = true, filters = filters,
-            filterOnly = route == "filter" && query.isBlank, mode = mode)
+            filterOnly = query.isBlank && (route == "filter" || parsed.exists(_.filters != SearchFilters())), mode = mode)
           val millis = (System.nanoTime() - start) / 1e6
           val envelope = Json.obj("request_id" -> id.asJson, "snapshot" -> snapshot.asJson, "mode" -> mode.id.asJson,
-            "applied_filters" -> filters.asJson, "timings_ms" -> Json.obj("search" -> millis.asJson),
+            "applied_filters" -> filters.asJson, "parsed_query" -> parsed.asJson, "timings_ms" -> Json.obj("search" -> millis.asJson),
             "facets" -> result.facets.asJson, "expansions" -> result.expansions.asJson, "facet_scope" -> result.facet_scope.asJson, "fallback" -> result.fallback.asJson, "similar_available" -> index.hasVectors.asJson)
           val response = result.hits.inits.map(hits => envelope.deepMerge(Json.obj("hits" -> hits.asJson)))
             .find(_.noSpaces.getBytes(UTF_8).length <= 65536)

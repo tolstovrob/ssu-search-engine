@@ -20,9 +20,11 @@ final case class Metrics(
     pooled_recall_at_50: Option[Double], recall_queries: Int, p50_ms: Double, p95_ms: Double
 ) derives Encoder.AsObject
 
-object Main:
-  def main(args: Array[String]): Unit =
-    try args.toList match
+@main def evaluate(args: String*): Unit = Evaluation.run(args.toList)
+
+object Evaluation:
+  private[eval] def run(args: List[String]): Unit =
+    try args match
       case "run" :: index :: queries :: output :: modes if modes.size <= 1 =>
         val mode = SearchMode.parse(modes.headOption.getOrElse("bm25"))
         val specs = read[QuerySpec](queries)

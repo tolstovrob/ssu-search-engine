@@ -1,7 +1,7 @@
 package habrsearch.api
 
 import habrsearch.core.SearchIndex
-import habrsearch.eval.{Candidate, Judgment, Main as Evaluation, QuerySpec, Run}
+import habrsearch.eval.{Candidate, Judgment, Evaluation, QuerySpec, Run}
 import io.circe.{Decoder, Json}
 import io.circe.syntax.*
 

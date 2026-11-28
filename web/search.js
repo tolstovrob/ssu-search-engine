@@ -249,6 +249,32 @@ query.addEventListener('input', () => {
   }, 140);
 });
 
+byId('parse-query').addEventListener('click', async (event) => {
+  const text = query.value.trim();
+  if (!text) return;
+  const control = event.currentTarget;
+  control.disabled = true;
+  const request = ++requestVersion;
+  status.textContent = 'Распознаю фильтры…';
+  try {
+    const parsed = await api('/v1/parse', { query: text, filters });
+    if (request !== requestVersion || query.value.trim() !== text) return;
+    query.value = parsed.query;
+    if (!filters.hubs.length) filters.hubs = parsed.filters.hubs;
+    for (const name of ['date_from', 'date_to', 'min_rating']) {
+      if (filters[name] === undefined && parsed.filters[name] != null) {
+        filters[name] = parsed.filters[name];
+        filterForm.elements.namedItem(name).value = parsed.filters[name];
+      }
+    }
+    await search();
+  } catch (error) {
+    if (request === requestVersion) status.textContent = error.message;
+  } finally {
+    control.disabled = false;
+  }
+});
+
 byId('search').addEventListener('submit', (event) => {
   event.preventDefault();
   search();
