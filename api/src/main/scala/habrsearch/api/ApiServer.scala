@@ -49,14 +49,11 @@ private object ApiServer:
 
   private val assets = Map(
     "index.html" -> "text/html; charset=utf-8",
+    "workspace.js" -> "text/javascript; charset=utf-8",
     "search.css" -> "text/css; charset=utf-8",
-    "search.js" -> "text/javascript; charset=utf-8",
     "review.html" -> "text/html; charset=utf-8",
-    "review.js" -> "text/javascript; charset=utf-8",
-    "evaluation-ui.js" -> "text/javascript; charset=utf-8",
     "evaluation.css" -> "text/css; charset=utf-8",
     "metrics.html" -> "text/html; charset=utf-8",
-    "metrics.js" -> "text/javascript; charset=utf-8",
     "plex-cyrillic.woff2" -> "font/woff2",
     "plex-latin.woff2" -> "font/woff2"
   )

@@ -4,7 +4,7 @@ ThisBuild / version := "0.1.0-SNAPSHOT"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-release:21")
 
 lazy val root = project.in(file("."))
-  .aggregate(scraper, core, cli, evaluation, api, inference)
+  .aggregate(scraper, core, cli, evaluation, api, inference, webClient)
   .settings(name := "habr-search", publish / skip := true)
 
 lazy val scraper = project.in(file("scraper"))
@@ -58,6 +58,13 @@ lazy val api = project.in(file("api"))
   .settings(
     name := "habr-search-api",
     Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "web",
+    Compile / resourceGenerators += Def.task {
+      (webClient / Compile / fastLinkJS).value
+      val linked = (webClient / Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value / "main.js"
+      val target = (Compile / resourceManaged).value / "workspace.js"
+      IO.copyFile(linked, target)
+      Seq(target)
+    }.taskValue,
     Compile / run / fork := true,
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value
   )
@@ -75,4 +82,13 @@ lazy val inference = project.in(file("inference"))
       "org.xerial" % "sqlite-jdbc" % "3.50.3.0",
       "org.slf4j" % "slf4j-simple" % "2.0.17" % Runtime
     )
+  )
+
+lazy val webClient = project.in(file("web-client"))
+  .enablePlugins(ScalaJSPlugin)
+  .settings(
+    name := "habr-search-web-client",
+    scalaJSUseMainModuleInitializer := true,
+    scalaJSLinkerConfig ~= (_.withSourceMap(false)),
+    libraryDependencies += "org.scala-js" %%% "scalajs-dom" % "2.8.0"
   )
