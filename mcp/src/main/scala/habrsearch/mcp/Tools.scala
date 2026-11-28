@@ -9,7 +9,7 @@ import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.time.Duration
 
-private[mcp] final class Tools(apiPort: Int):
+final class Tools(apiPort: Int):
   require(apiPort >= 1 && apiPort <= 65535, "Некорректный порт поискового API")
   private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
 
@@ -37,7 +37,7 @@ private[mcp] final class Tools(apiPort: Int):
       "filters" -> filters, "query" -> string, "mode" -> string, "limit" -> integer)
   ).asJson)
 
-  def call(name: String, args: Json): Json =
+  def call(name: String, args: Json, timeoutSeconds: Int = 55): Json =
     require(args.isObject, "arguments должны быть JSON-объектом")
     val cursor = args.hcursor
     def field[A: io.circe.Decoder](key: String): A =
@@ -54,18 +54,19 @@ private[mcp] final class Tools(apiPort: Int):
       val value = field[String]("query")
       require(value.trim.nonEmpty && value.length <= 512, "Нужен непустой запрос до 512 символов")
       value
+    def request(path: String, body: Option[Json] = None): Json = fetch(path, body, timeoutSeconds)
     name match
       case "search" | "filter" =>
         if name == "search" then queryString
         else require(field[Json]("filters").isObject, "filters должен быть объектом")
-        fetch(s"/v1/$name", Some(args.deepMerge(Json.obj("limit" -> number("limit", 6, 1, 10).asJson))))
-      case "get_document" => fetch(s"/v1/documents/$id?offset=${number("offset", 0, 0, 10000)}")
-      case "get_passage" => fetch(s"/v1/passages/$id?offset=${number("offset", 0, 0, Int.MaxValue)}")
-      case "find_similar" => fetch(s"/v1/documents/$id/similar?limit=${number("limit", 5, 1, 10)}")
+        request(s"/v1/$name", Some(args.deepMerge(Json.obj("limit" -> number("limit", 6, 1, 10).asJson))))
+      case "get_document" => request(s"/v1/documents/$id?offset=${number("offset", 0, 0, 10000)}")
+      case "get_passage" => request(s"/v1/passages/$id?offset=${number("offset", 0, 0, Int.MaxValue)}")
+      case "find_similar" => request(s"/v1/documents/$id/similar?limit=${number("limit", 5, 1, 10)}")
       case _ => throw new IllegalArgumentException(s"Неизвестный инструмент: $name")
 
-  private def fetch(path: String, body: Option[Json] = None): Json =
-    val builder = HttpRequest.newBuilder(URI.create(s"http://127.0.0.1:$apiPort$path")).timeout(Duration.ofSeconds(55))
+  private def fetch(path: String, body: Option[Json], timeoutSeconds: Int): Json =
+    val builder = HttpRequest.newBuilder(URI.create(s"http://127.0.0.1:$apiPort$path")).timeout(Duration.ofSeconds(timeoutSeconds.toLong))
     val request = body.fold(builder.GET())(value =>
       builder.header("Content-Type", "application/json")
         .POST(HttpRequest.BodyPublishers.ofString(value.noSpaces))).build()

@@ -54,7 +54,7 @@ lazy val evaluation = project.in(file("eval"))
   )
 
 lazy val api = project.in(file("api"))
-  .dependsOn(core, evaluation)
+  .dependsOn(core, evaluation, mcp)
   .settings(
     name := "habr-search-api",
     Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "web",

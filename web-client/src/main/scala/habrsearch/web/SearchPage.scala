@@ -49,8 +49,51 @@ private object SearchPage:
     })
     dialog.addEventListener("close", (_: dom.Event) => dialogVersion += 1)
     node("parse-query").addEventListener("click", (_: dom.Event) => parse())
+    node("ask-agent").addEventListener("click", (_: dom.Event) => askAgent())
     query.addEventListener("input", (_: dom.Event) => suggest())
     search()
+    Option(initial.get("passage")).filter(_.matches("[A-Za-z0-9_-]{1,120}")).foreach { id =>
+      dom.window.history.replaceState(null, "", s"/?passage=${escape(id)}")
+      passage(id)
+    }
+
+  private def askAgent(): Unit =
+    val question = query.value.trim
+    if question.isEmpty then
+      query.focus()
+      status.textContent = "Введите вопрос для агента."
+    else show("Ответ агента") {
+      api("/v1/agent", Some(obj("question" -> question))).map { response =>
+        val answer = el("p", text(response.answer))
+        val sources = array(response.evidence)
+        val steps = array(response.steps)
+        val sections = Vector.newBuilder[dom.Node]
+        sections += answer
+        if sources.nonEmpty then
+          sections += el("h3", "Источники")
+          val list = el("ol")
+          sources.foreach { source =>
+            val id = text(source.id)
+            val item = el("li")
+            val reference = el("a", s"Абзац $id").asInstanceOf[dom.HTMLAnchorElement]
+            reference.href = s"/?passage=${escape(id)}"
+            item.appendChild(reference)
+            item.appendChild(el("p", text(source.excerpt)))
+            item.appendChild(link(text(source.url), "Оригинал на Хабре"))
+            list.appendChild(item)
+          }
+          sections += list
+        if steps.nonEmpty then
+          sections += el("h3", "Шаги поиска")
+          val list = el("ol")
+          steps.foreach { step =>
+            val label = if text(step.status) == "ok" then "готово" else "ошибка"
+            list.appendChild(el("li", s"${text(step.tool)} · $label"))
+          }
+          sections += list
+        sections.result()
+      }
+    }
 
   private def search(): Unit =
     version += 1

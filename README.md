@@ -263,3 +263,16 @@ java @mcp/target/mcp-launch.args http 8080 8081
 ```
 
 Для stdio задайте клиенту команду `java` и аргументы `@/абсолютный/путь/к/mcp/target/mcp-launch.args`, `stdio`, `8080`. Для HTTP укажите `http://127.0.0.1:8081/mcp`. Сервер HTTP принимает JSON-RPC на loopback. Выдача ограничена 16 КиБ полезного ответа, сокращённые списки отмечаются полем `truncated`. [Спецификация MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+## Агент с проверяемыми источниками
+
+Агент работает через локальный сервер с совместимым `/v1/chat/completions`. Задайте имя модели из этого сервера и его порт при запуске поискового API.
+
+```bash
+HABR_AGENT_MODEL=habr-qwen HABR_AGENT_PORT=11434 \
+  sbt 'api/run data/pilot/index-scala 8080'
+curl -fsS http://127.0.0.1:8080/v1/agent -H 'Content-Type: application/json' \
+  -d '{"question":"Почему растёт память при ObjectOutputStream?"}'
+```
+
+В браузере введите вопрос и нажмите «Спросить агента». Ответ показывает шаги и ссылки вида `/?passage=1112048-0`, которые открывают абзац в текущем индексе. Агенту доступны пять инструментов MCP, до шести вызовов за один вопрос. Сервер включает в источники только абзацы, достигнутые через `get_passage`. Успешные ответы и шаги записываются в локальный JSONL `runs/agent.jsonl`. Путь задаётся через `HABR_AGENT_LOG`. [Документация llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)

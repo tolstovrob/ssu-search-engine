@@ -30,12 +30,17 @@ private object ApiServer:
     val review = Option.when(args.length >= 5)(new Review(args(2), args(3), args(4), args.drop(5).toList))
     val port = args(1).toInt
     require(port >= 1 && port <= 65535, "Некорректный порт")
+    val agent = sys.env.get("HABR_AGENT_MODEL").filter(_.nonEmpty).map { model =>
+      val modelPort = sys.env.get("HABR_AGENT_PORT").fold(11434)(_.toInt)
+      require(modelPort >= 1 && modelPort <= 65535, "Некорректный HABR_AGENT_PORT")
+      new Agent(port, model, modelPort)
+    }
     val path = Path.of(args(0)).toAbsolutePath.normalize()
     Using.resource(SearchIndex.open(path)) { index =>
       val server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 64)
       val executor = Executors.newFixedThreadPool(4)
       server.setExecutor(executor)
-      server.createContext("/", exchange => handle(exchange, index, path.getFileName.toString, port, review))
+      server.createContext("/", exchange => handle(exchange, index, path.getFileName.toString, port, review, agent))
       val done = new CountDownLatch(1)
       Runtime.getRuntime.addShutdownHook(new Thread(() => {
         server.stop(1)
@@ -58,7 +63,7 @@ private object ApiServer:
     "plex-latin.woff2" -> "font/woff2"
   )
 
-  private def handle(exchange: HttpExchange, index: SearchIndex, snapshot: String, port: Int, review: Option[Review]): Unit =
+  private def handle(exchange: HttpExchange, index: SearchIndex, snapshot: String, port: Int, review: Option[Review], agent: Option[Agent]): Unit =
     val id = UUID.randomUUID().toString
     def send(status: Int, body: Json): Unit =
       val bytes = body.noSpaces.getBytes(UTF_8)
@@ -114,6 +119,11 @@ private object ApiServer:
           review.fold(error(503, "Укажите файлы разметки при запуске сервера")) { evaluator =>
             send(200, evaluator.metrics(param(exchange, "judge").getOrElse("local"), param(exchange, "run_id")))
           }
+        case ("POST", List("", "v1", "agent")) =>
+          agent.fold(error(503, "Задайте HABR_AGENT_MODEL для запуска агента")) { configured =>
+            val question = read[AgentRequest](exchange).question
+            configured.ask(question).fold(error(503, "Агент уже выполняет запрос"))(reply => send(200, reply.asJson))
+          }
         case ("POST", List("", "v1", "parse")) =>
           val request = read[ParseRequest](exchange)
           val parsed = QueryFilters.parse(request.query, index.hubNames)
@@ -158,6 +168,7 @@ private object ApiServer:
     catch
       case issue: IllegalArgumentException => error(400, issue.getMessage)
       case issue: DateTimeException => error(400, issue.getMessage)
+      case issue: AgentUnavailable => error(503, issue.getMessage)
       case issue: EmbeddingUnavailable => error(503, issue.getMessage)
       case NonFatal(issue) =>
         System.err.println(s"$id ${issue.getClass.getSimpleName}: ${issue.getMessage}")
