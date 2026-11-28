@@ -4,7 +4,7 @@ ThisBuild / version := "0.1.0-SNAPSHOT"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-release:21")
 
 lazy val root = project.in(file("."))
-  .aggregate(scraper, core, cli, evaluation, api)
+  .aggregate(scraper, core, cli, evaluation, api, inference)
   .settings(name := "habr-search", publish / skip := true)
 
 lazy val scraper = project.in(file("scraper"))
@@ -60,4 +60,19 @@ lazy val api = project.in(file("api"))
     Compile / unmanagedResourceDirectories += (ThisBuild / baseDirectory).value / "web",
     Compile / run / fork := true,
     Compile / run / baseDirectory := (ThisBuild / baseDirectory).value
+  )
+
+lazy val inference = project.in(file("inference"))
+  .dependsOn(core)
+  .settings(
+    name := "habr-search-inference",
+    Compile / run / fork := true,
+    Compile / run / baseDirectory := (ThisBuild / baseDirectory).value,
+    libraryDependencies ++= Seq(
+      "ai.djl.huggingface" % "tokenizers" % "0.36.0",
+      "com.microsoft.onnxruntime" % "onnxruntime" % "1.23.2",
+      "com.fasterxml.jackson.core" % "jackson-core" % "2.19.2",
+      "org.xerial" % "sqlite-jdbc" % "3.50.3.0",
+      "org.slf4j" % "slf4j-simple" % "2.0.17" % Runtime
+    )
   )

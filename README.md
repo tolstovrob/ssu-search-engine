@@ -140,19 +140,17 @@ sbt 'evaluation/run run data/pilot/index-spell configs/eval-queries.jsonl runs/p
 ## Лемматизация
 
 ```bash
-uv venv data/tools/morph
-uv pip install --python data/tools/morph/bin/python -r scripts/requirements-morph.txt
-data/tools/morph/bin/python scripts/build-lemma-dictionary.py data/pilot/articles.jsonl data/pilot/lemmas.tsv
+mkdir -p data/models/morph
+curl -fLSs https://raw.githubusercontent.com/explosion/spacy-lookups-data/180c5da7bead0535aee0b493910f8520bac7d966/spacy_lookups_data/data/ru_lemma_lookup.json -o data/models/morph/ru_lemma_lookup.json
+sbt 'inference/run lexicon data/pilot/articles.jsonl data/models/morph/ru_lemma_lookup.json data/pilot/lemmas.tsv'
 sbt 'cli/run index data/pilot/articles.jsonl data/pilot/index-lemma --lemmas data/pilot/lemmas.tsv'
 sbt 'cli/run search data/pilot/index-lemma --mode lemma люди'
 sbt 'evaluation/run run data/pilot/index-lemma configs/eval-queries.jsonl runs/pilot-lemma.jsonl lemma'
 ```
 
-[pymorphy3](https://pymorphy3.readthedocs.io/en/latest/misc/api_reference.html) подготавливает словарь по словам корпуса и добавляет формы их словарных лемм, чтобы обрабатывать запросы с окончаниями, которых не было в статьях. При неоднозначности берётся первый разбор словаря, поэтому контекст возможных значений следует учитывать при разборе ошибок. Слова вне словаря сохраняются в нижнем регистре.
+Модуль `inference` на Scala строит словарь из зафиксированной таблицы форм и лемм. Слова вне таблицы сохраняются в нижнем регистре. Таблица даёт одну лемму на словоформу, а омонимы требуют отдельного анализа. [Данные spaCy Lookups](https://github.com/explosion/spacy-lookups-data/tree/180c5da7bead0535aee0b493910f8520bac7d966)
 
-Индекс копирует точную версию словаря в своё поколение. JVM использует тот же словарь при построении отдельных полей, обработке запроса и подсветке. Python нужен для генерации словаря. Во время поиска используются JVM и Lucene. Сравнивайте `bm25` и `lemma` на одном поколении индекса.
-
-На пилоте словарь содержит 155 659 строк. Повторная генерация дала тот же SHA-256. На 100 запросах базовый порядок сохранился, лемматизация изменила топ-10 в 47 случаях. Тест отдельно проверяет, что «люди» и «людей» получают общую лемму «человек» с сохранением смещений исходного текста.
+Индекс копирует точную версию словаря в своё поколение. Scala использует его при индексации, запросе и подсветке. На пилоте приложение построило таблицу из 59 035 строк. Сравнивайте `bm25` и `lemma` на одном поколении индекса.
 
 ## Автодополнение
 
@@ -171,8 +169,6 @@ curl -fsS 'http://127.0.0.1:8080/v1/suggest?prefix=ObjectOut&limit=5'
 Модель и словарь зависимостей хранятся локально. Подойдёт официальный `model.onnx`. Если процессор поддерживает AVX-512 VNNI, для CPU можно использовать меньший INT8-вариант, как в замере ниже. Используйте одинаковый файл для расчёта корпуса и обработки запросов. [Карточка модели](https://huggingface.co/intfloat/multilingual-e5-small) · [ONNX-файлы](https://huggingface.co/intfloat/multilingual-e5-small/tree/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx)
 
 ```bash
-uv venv data/tools/vector
-uv pip install --python data/tools/vector/bin/python -r scripts/requirements-vector.txt
 mkdir -p data/models/e5
 e5_url=https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx
 e5_onnx=model_qint8_avx512_vnni.onnx
@@ -180,15 +176,14 @@ for file in tokenizer.json "$e5_onnx"; do
   curl -fLSs "$e5_url/$file" -o "data/models/e5/$file.part" &&
   mv "data/models/e5/$file.part" "data/models/e5/$file" || exit 1
 done
-data/tools/vector/bin/python scripts/e5.py --model-dir data/models/e5 --onnx "$e5_onnx" \
-  build data/pilot/articles.jsonl data/pilot/vectors.jsonl
+sbt "inference/run vectors data/models/e5 $e5_onnx data/pilot/articles.jsonl data/pilot/vectors.jsonl"
 sbt 'cli/run index data/pilot/articles.jsonl data/pilot/index-vector --lemmas data/pilot/lemmas.tsv --vectors data/pilot/vectors.jsonl'
-data/tools/vector/bin/python scripts/e5.py --model-dir data/models/e5 --onnx "$e5_onnx" serve --port 18760
+sbt "inference/run e5 data/models/e5 $e5_onnx 18760"
 ```
 
 Для машин без соответствующего расширения процессора установите `e5_onnx=model.onnx` перед загрузкой. Локальный сервис предоставляет `GET /v1/health` и `POST /v1/embed` с JSON `{"text":"запрос"}`. Он возвращает отпечаток модели и нормированный вектор запроса. Архив содержит SHA-256 корпуса, тот же отпечаток модели и исходные диапазоны фрагментов. При индексации каждый вектор и каждый диапазон проверяются, затем чанки сохраняются с cosine-сходством.
 
-На пилоте из 52 статей INT8-модель построила 1 283 нормированных вектора размерности 384. Максимальный размер чанка вместе с заголовком и модельными токенами составил 224 токена. Замер с двумя потоками ONNX и пакетом из восьми чанков дал 52,74 с на обработку, пик RSS 1 738 500 КиБ. Повторный прогон за 2,62 с использовал кеш для всех чанков и дал тот же SHA-256. Итоговый индекс занимает около 14 МиБ.
+В JVM используются ONNX Runtime и токенизатор DJL. На пилоте из 52 статей новый расчёт на Scala построил 1 275 векторов размерности 384 за 60,85 с на CPU. Перенос изменил границы длинных окон, поэтому поисковые сравнения разных версий требуют пересборки на одном архиве векторов. Существующие индексы можно читать с теми же файлами модели и токенизатора. [ONNX Runtime для JVM](https://onnxruntime.ai/docs/get-started/with-java.html)
 
 ### Векторный и гибридный поиск
 
@@ -223,7 +218,7 @@ sbt 'evaluation/run run data/corpus/index-vector configs/eval-queries.jsonl runs
 
 Модель BGE оценивает вместе запрос, заголовок и фрагмент каждой из первых 50 статей RRF. Для векторного кандидата берётся найденный чанк. Для кандидата только из BM25 берётся абзац с лучшим совпадением. При равных оценках сохраняется порядок RRF. Статьи за пределами первых 50 остаются в прежнем порядке. При сбое реранкера выдача показывает резервный RRF и его причину.
 
-ONNX INT8 берётся из зафиксированного экспорта исходной модели. Используются зависимости из `scripts/requirements-vector.txt`. [Исходная модель BAAI](https://huggingface.co/BAAI/bge-reranker-v2-m3) · [ONNX-экспорт](https://huggingface.co/onnx-community/bge-reranker-v2-m3-ONNX/tree/6f5ff65298512715a1e669753bc754d2bc8f367b/onnx)
+ONNX INT8 берётся из зафиксированного экспорта исходной модели. Сервис работает на JVM через модуль `inference`. [Исходная модель BAAI](https://huggingface.co/BAAI/bge-reranker-v2-m3) · [ONNX-экспорт](https://huggingface.co/onnx-community/bge-reranker-v2-m3-ONNX/tree/6f5ff65298512715a1e669753bc754d2bc8f367b/onnx)
 
 ```bash
 mkdir -p data/models/reranker
@@ -233,7 +228,7 @@ for file in tokenizer.json onnx/model_int8.onnx; do
   curl -fLSs "$reranker_url/$file" -o "$target.part" &&
   mv "$target.part" "$target" || exit 1
 done
-data/tools/vector/bin/python scripts/reranker.py --model-dir data/models/reranker
+sbt 'inference/run rerank data/models/reranker 18761'
 sbt 'cli/run search data/corpus/index-vector --mode rerank Как найти утечку памяти в Java?'
 ```
 
