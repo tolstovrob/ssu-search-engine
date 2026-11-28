@@ -25,6 +25,8 @@ final case class Metrics(
 object Evaluation:
   private[eval] def run(args: List[String]): Unit =
     try args match
+      case "agent-run" :: port :: cases :: output :: Nil => AgentEvaluation.run(port.toInt, cases, output)
+      case "agent-summary" :: file :: Nil => AgentEvaluation.summarize(file)
       case "run" :: index :: queries :: output :: modes if modes.size <= 1 =>
         val mode = SearchMode.parse(modes.headOption.getOrElse("bm25"))
         val specs = read[QuerySpec](queries)
@@ -50,7 +52,7 @@ object Evaluation:
       case "score" :: queries :: qrels :: file :: Nil =>
         println(report(read[QuerySpec](queries), read[Judgment](qrels), read[Run](file))("splits").asJson.spaces2)
       case _ => throw new IllegalArgumentException(
-        "Команды: run <индекс> <запросы> <выход> [режим]; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>"
+        "Команды: agent-run <порт> <задания> <выход>; agent-summary <прогон>; run <индекс> <запросы> <выход> [режим]; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>"
       )
     catch
       case NonFatal(error) =>
