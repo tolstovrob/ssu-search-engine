@@ -21,3 +21,9 @@ class SemanticSuite extends munit.FunSuite:
     assertEquals(reranked.map(_.id), Vector("b", "c", "a", "tail"))
     assertEquals(reranked.last, initial.last)
   }
+
+  test("MMR promotes a near-scoring candidate with different tags") {
+    val hits = Vector(hit("a", 1f).copy(tags = Vector("Scala")), hit("b", 0.98f).copy(tags = Vector("scala")),
+      hit("c", 0.91f).copy(tags = Vector("Docker")), hit("d", 0.55f))
+    assertEquals(SemanticSearch.diversify(hits, 3).map(_.id), Vector("a", "c", "b"))
+  }

@@ -19,13 +19,14 @@ enum SearchMode(val id: String, val fixesLayout: Boolean, val expandsScripts: Bo
 
   case VectorSearch extends SearchMode("vector", false, false)
   case Hybrid extends SearchMode("hybrid", false, false)
+  case HybridMmr extends SearchMode("hybrid-mmr", false, false)
   case HybridLexical extends SearchMode("hybrid-2-1", false, false)
   case HybridVector extends SearchMode("hybrid-1-2", false, false)
 
   case Rerank extends SearchMode("rerank", false, false)
 
   def fusionWeights: Option[(Int, Int)] = this match
-    case Hybrid | Rerank => Some((1, 1))
+    case Hybrid | HybridMmr | Rerank => Some((1, 1))
     case HybridLexical => Some((2, 1))
     case HybridVector => Some((1, 2))
     case _ => None

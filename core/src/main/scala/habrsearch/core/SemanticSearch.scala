@@ -15,6 +15,29 @@ final case class Ranking(bm25_rank: Option[Int], vector_rank: Option[Int], vecto
     derives Encoder.AsObject
 
 private[core] object SemanticSearch:
+  def diversify(hits: Vector[SearchHit], limit: Int): Vector[SearchHit] =
+    val tagSets = hits.map(_.tags.map(_.toLowerCase(java.util.Locale.ROOT)).toSet)
+    val maxScore = hits.headOption.map(_.score.toDouble).filter(_ > 0).getOrElse(1.0)
+    val candidates = scala.collection.mutable.ArrayBuffer.from(hits.indices)
+    val redundancy = Array.fill(hits.size)(0.0)
+    val result = Vector.newBuilder[SearchHit]
+    for _ <- 0 until math.min(limit, hits.size) do
+      val position = candidates.indices.maxBy { position =>
+        val i = candidates(position)
+        (0.8 * hits(i).score / maxScore - 0.2 * redundancy(i), -i)
+      }
+      val selected = candidates.remove(position)
+      result += hits(selected)
+      candidates.foreach { i =>
+        val tags = tagSets(i)
+        val other = tagSets(selected)
+        val unionSize = (tags union other).size
+        if unionSize > 0 then
+          val overlap = (tags intersect other).size.toDouble / unionSize
+          redundancy(i) = math.max(redundancy(i), overlap)
+      }
+    result.result()
+
   private case class Embedding(fingerprint: String, vector: Vector[Float]) derives Decoder
   private lazy val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
 

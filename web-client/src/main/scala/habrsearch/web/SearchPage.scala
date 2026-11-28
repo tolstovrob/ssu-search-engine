@@ -204,10 +204,10 @@ private object SearchPage:
       })
       val label = ranking match
         case "rerank" => "Реранкер"
-        case "hybrid" => "RRF"
+        case "hybrid" | "hybrid-mmr" => "RRF"
         case "vector" => "Вектор"
         case _ => "BM25"
-      actions.appendChild(el("span", s"$label ${format(found.score, if ranking == "hybrid" then 4 else 2)}", "hit-score"))
+      actions.appendChild(el("span", s"$label ${format(found.score, if label == "RRF" then 4 else 2)}", "hit-score"))
     Vector(metadata, title, snippet(text(found.snippet), text(found.snippet_kind)), actions).foreach(row.appendChild(_))
     row
 

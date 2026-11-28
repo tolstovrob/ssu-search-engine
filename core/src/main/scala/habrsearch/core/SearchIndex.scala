@@ -122,11 +122,12 @@ final class SearchIndex private (
     val words =
       if mode.fusionWeights.nonEmpty then lexical(text, 100, false, filters, false, SearchMode.Baseline).hits
       else Vector.empty
-    val depth = if mode == SearchMode.Rerank then math.max(limit, 50) else limit
+    val depth = if mode == SearchMode.Rerank || mode == SearchMode.HybridMmr then math.max(limit, 50) else limit
     val hits = mode.fusionWeights.fold(candidates.take(depth))(weights =>
       SemanticSearch.fuse(words, candidates, depth, weights))
     val facets = if withFacets then candidateFacets((words ++ candidates).map(_.id).distinct) else Map.empty
-    val response = SearchResponse(hits.take(limit), facets, facet_scope = "candidates")
+    val ordered = if mode == SearchMode.HybridMmr then SemanticSearch.diversify(hits, limit) else hits.take(limit)
+    val response = SearchResponse(ordered, facets, facet_scope = "candidates")
     if mode != SearchMode.Rerank || hits.isEmpty then response
     else
       try response.copy(hits = rerankHits(text, hits).take(limit))
