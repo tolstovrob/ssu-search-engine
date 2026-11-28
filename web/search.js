@@ -180,7 +180,7 @@ function renderHit(hit, text, activeFilters, mode, similarAvailable) {
       const value = await api('/v1/explain', { query: text, filters: activeFilters, id: hit.id, mode });
       return [element('pre', value.explanation)];
     })));
-    const label = mode === 'hybrid' ? 'RRF' : mode === 'vector' ? 'Вектор' : 'BM25';
+    const label = mode === 'rerank' ? 'Реранкер' : mode === 'hybrid' ? 'RRF' : mode === 'vector' ? 'Вектор' : 'BM25';
     const score = mode === 'hybrid' ? hit.score.toFixed(4) : number.format(hit.score);
     actions.append(element('span', `${label} ${score}`, 'hit-score'));
   }
@@ -207,7 +207,7 @@ async function search() {
     const route = text ? 'search' : 'filter';
     const response = await api(`/v1/${route}`, { query: text, filters: activeFilters, mode });
     if (version !== requestVersion) return;
-    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters, response.fallback ? "bm25" : mode, response.similar_available)));
+    results.replaceChildren(...response.hits.map((hit) => renderHit(hit, text, activeFilters, response.fallback?.startsWith("BM25:") ? "bm25" : response.fallback?.startsWith("RRF:") ? "hybrid" : mode, response.similar_available)));
     renderFacets(response.facets.hubs || [], byId('hubs'), true);
     renderFacets(response.facets.tags || [], byId('tags'), false);
     byId('snapshot').textContent = response.snapshot;

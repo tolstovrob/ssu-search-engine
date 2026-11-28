@@ -11,7 +11,7 @@ import scala.util.control.NonFatal
 
 final class EmbeddingUnavailable(message: String, cause: Throwable = null) extends RuntimeException(message, cause)
 
-final case class Ranking(bm25_rank: Option[Int], vector_rank: Option[Int], vector_score: Option[Float])
+final case class Ranking(bm25_rank: Option[Int], vector_rank: Option[Int], vector_score: Option[Float], reranker_score: Option[Float] = None)
     derives Encoder.AsObject
 
 private[core] object SemanticSearch:
@@ -38,6 +38,38 @@ private[core] object SemanticSearch:
         Thread.currentThread().interrupt()
         throw new EmbeddingUnavailable("Запрос к E5 прерван", issue)
       case NonFatal(issue) => throw new EmbeddingUnavailable("Локальная модель E5 недоступна", issue)
+
+  private case class Reranking(fingerprint: String, scores: Vector[Float]) derives Decoder
+
+  def rerank(query: String, passages: Vector[String]): Vector[Float] =
+    val port = sys.env.get("HABR_RERANK_PORT").flatMap(_.toIntOption).getOrElse(18761)
+    require(port >= 1 && port <= 65535, "Некорректный HABR_RERANK_PORT")
+    val data = Json.obj("query" -> query.asJson, "passages" -> passages.asJson).noSpaces
+    val request = HttpRequest.newBuilder(URI.create(s"http://127.0.0.1:$port/v1/rerank"))
+      .timeout(Duration.ofSeconds(45)).header("Content-Type", "application/json")
+      .POST(HttpRequest.BodyPublishers.ofString(data)).build()
+    try
+      val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+      if response.statusCode() != 200 then throw new EmbeddingUnavailable(s"Реранкер вернул HTTP ${response.statusCode()}")
+      val values = decode[Reranking](response.body())
+        .fold(issue => throw new EmbeddingUnavailable("Неверный ответ реранкера", issue), identity)
+      if values.fingerprint.isBlank || values.scores.size != passages.size ||
+          !values.scores.forall(java.lang.Float.isFinite) then
+        throw new EmbeddingUnavailable("Не совпало число оценок реранкера")
+      values.scores
+    catch
+      case issue: EmbeddingUnavailable => throw issue
+      case issue: InterruptedException =>
+        Thread.currentThread().interrupt()
+        throw new EmbeddingUnavailable("Запрос к реранкеру прерван", issue)
+      case NonFatal(issue) => throw new EmbeddingUnavailable("Локальный реранкер недоступен", issue)
+
+  def applyScores(hits: Vector[SearchHit], scores: Vector[Float]): Vector[SearchHit] =
+    val head = hits.take(scores.size).zip(scores).zipWithIndex.sortBy { case ((_, score), index) => (-score, index) }
+      .map { case ((hit, score), _) =>
+        hit.copy(score = score, ranking = hit.ranking.map(_.copy(reranker_score = Some(score))))
+      }
+    head ++ hits.drop(scores.size)
 
   def fuse(
       lexical: Vector[SearchHit], semantic: Vector[SearchHit], limit: Int, weights: (Int, Int) = (1, 1)

@@ -122,10 +122,40 @@ final class SearchIndex private (
     val words =
       if mode.fusionWeights.nonEmpty then lexical(text, 100, false, filters, false, SearchMode.Baseline).hits
       else Vector.empty
-    val hits = mode.fusionWeights.fold(candidates.take(limit))(weights =>
-      SemanticSearch.fuse(words, candidates, limit, weights))
+    val depth = if mode == SearchMode.Rerank then math.max(limit, 50) else limit
+    val hits = mode.fusionWeights.fold(candidates.take(depth))(weights =>
+      SemanticSearch.fuse(words, candidates, depth, weights))
     val facets = if withFacets then candidateFacets((words ++ candidates).map(_.id).distinct) else Map.empty
-    SearchResponse(hits, facets, facet_scope = "candidates")
+    val response = SearchResponse(hits.take(limit), facets, facet_scope = "candidates")
+    if mode != SearchMode.Rerank || hits.isEmpty then response
+    else
+      try response.copy(hits = rerankHits(text, hits).take(limit))
+      catch
+        case issue: EmbeddingUnavailable => response.copy(fallback = Some(s"RRF: ${issue.getMessage}"))
+
+  private def rerankHits(text: String, hits: Vector[SearchHit]): Vector[SearchHit] =
+    val stored = searcher.storedFields()
+    val inputs = hits.take(50).map { hit =>
+      val chunk = hit.chunk_id.flatMap { id =>
+        searcher.search(new TermQuery(new Term("chunk_id", id)), 1).scoreDocs.headOption
+          .map(point => stored.document(point.doc, Set("chunk_text").asJava).get("chunk_text"))
+      }
+      val lexicalPassage = Option.when(chunk.isEmpty) {
+        val query = new BooleanQuery.Builder()
+          .add(new TermQuery(new Term("kind", "passage")), BooleanClause.Occur.FILTER)
+          .add(new TermQuery(new Term("article_id", hit.id)), BooleanClause.Occur.FILTER)
+        Option(analyzerQueries.createBooleanQuery("passage_text", text))
+          .foreach(query.add(_, BooleanClause.Occur.SHOULD))
+        searcher.search(query.build(), 1).scoreDocs.headOption
+          .map(point => stored.document(point.doc, Set("passage_text", "passage_id").asJava))
+      }.flatten
+      val excerpt = chunk.orElse(lexicalPassage.map(_.get("passage_text")))
+      val linked = lexicalPassage.fold(hit)(doc =>
+        hit.copy(passage_id = Option(doc.get("passage_id")), passage_offset = Some(0)))
+      linked -> s"${hit.title.take(300)}\n${excerpt.getOrElse("").take(1500)}"
+    }
+    val scores = SemanticSearch.rerank(text, inputs.map(_._2))
+    SemanticSearch.applyScores(inputs.map(_._1) ++ hits.drop(inputs.size), scores)
 
   private def parents(ids: Vector[String]): Query =
     new BooleanQuery.Builder().add(articles, BooleanClause.Occur.FILTER)
@@ -228,7 +258,8 @@ final class SearchIndex private (
       return results.hits.find(_.id == id).map { hit =>
         val detail = hit.ranking.map(value =>
           s"Ранг BM25: ${value.bm25_rank.fold("—")(_.toString)}; ранг вектора: ${value.vector_rank.fold("—")(_.toString)}; сходство Lucene: ${value.vector_score.fold("—")(_.toString)}")
-        (Vector(s"${mode.id}: ${hit.score}") ++ detail ++ hit.chunk_id.map(chunk => s"Лучший чанк: $chunk") ++ results.fallback).mkString("\n")
+        val reranker = hit.ranking.flatMap(_.reranker_score).map(score => s"Оценка cross-encoder: $score")
+        (Vector(s"${mode.id}: ${hit.score}") ++ detail ++ reranker ++ hit.chunk_id.map(chunk => s"Лучший чанк: $chunk") ++ results.fallback).mkString("\n")
       }
     val selector = new BooleanQuery.Builder()
       .add(articles, BooleanClause.Occur.FILTER)

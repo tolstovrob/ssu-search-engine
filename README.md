@@ -218,3 +218,25 @@ sbt 'evaluation/run run data/corpus/index-vector configs/eval-queries.jsonl runs
 ```
 
 Выбор веса выполняется по размеченным dev-запросам. До выбора браузер использует 1:1.
+
+## Переранжирование
+
+Модель BGE оценивает вместе запрос, заголовок и фрагмент каждой из первых 50 статей RRF. Для векторного кандидата берётся найденный чанк. Для кандидата только из BM25 берётся абзац с лучшим совпадением. При равных оценках сохраняется порядок RRF. Статьи за пределами первых 50 остаются в прежнем порядке. При сбое реранкера выдача показывает резервный RRF и его причину.
+
+ONNX INT8 берётся из зафиксированного экспорта исходной модели. Используются зависимости из `scripts/requirements-vector.txt`. [Исходная модель BAAI](https://huggingface.co/BAAI/bge-reranker-v2-m3) · [ONNX-экспорт](https://huggingface.co/onnx-community/bge-reranker-v2-m3-ONNX/tree/6f5ff65298512715a1e669753bc754d2bc8f367b/onnx)
+
+```bash
+mkdir -p data/models/reranker
+reranker_url=https://huggingface.co/onnx-community/bge-reranker-v2-m3-ONNX/resolve/6f5ff65298512715a1e669753bc754d2bc8f367b
+for file in tokenizer.json onnx/model_int8.onnx; do
+  target=data/models/reranker/${file##*/}
+  curl -fLSs "$reranker_url/$file" -o "$target.part" &&
+  mv "$target.part" "$target" || exit 1
+done
+data/tools/vector/bin/python scripts/reranker.py --model-dir data/models/reranker
+sbt 'cli/run search data/corpus/index-vector --mode rerank Как найти утечку памяти в Java?'
+```
+
+По умолчанию JVM обращается к реранкеру на порту 18761. Задайте `HABR_RERANK_PORT`, чтобы изменить порт. Для оценки используйте режим `rerank` в `evaluation/run run`; резервные ответы отклоняются стендом.
+
+На контрольной паре BGE оценил фрагмент о heap dump выше постороннего текста. Живой запрос на индексе из 370 статей изменил порядок первых результатов. Переранжирование до 50 кандидатов заняло 15,78 с в одном замере на CPU с четырьмя потоками. Этот замер не заменяет p95 или оценку релевантности по qrels.

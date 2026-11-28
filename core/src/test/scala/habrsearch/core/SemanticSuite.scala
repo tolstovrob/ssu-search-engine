@@ -14,3 +14,10 @@ class SemanticSuite extends munit.FunSuite:
     assertEqualsDouble(fused.head.score.toDouble, 1.0 / 62 + 1.0 / 61, 1e-8)
     assertEquals(SemanticSearch.fuse(lexical, semantic, 3, (1, 2)).map(_.id), Vector("both", "vector-only", "first"))
   }
+
+  test("reranks the scored prefix with stable ties and keeps candidates outside it") {
+    val initial = Vector(hit("a", 1f), hit("b", 0.9f), hit("c", 0.8f), hit("tail", 0.7f))
+    val reranked = SemanticSearch.applyScores(initial, Vector(-2f, 2f, 2f))
+    assertEquals(reranked.map(_.id), Vector("b", "c", "a", "tail"))
+    assertEquals(reranked.last, initial.last)
+  }
