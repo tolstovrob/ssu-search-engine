@@ -251,3 +251,15 @@ curl -fsS http://127.0.0.1:8080/v1/parse \
 ## Исходники и сборка интерфейса
 
 Команды Scala объявлены через `@main`. Логика браузера лежит в `web-client/src` на Scala 3. При сборке API sbt связывает клиент Scala.js и включает сгенерированный `workspace.js` в ресурсы. В `web` хранятся HTML, CSS и локальные шрифты. Для отдельной проверки клиента запустите `sbt 'webClient/fastLinkJS'`.
+
+## MCP
+
+Запустите локальный поисковый API, например на порту 8080. Адаптер предоставляет `search`, `get_document`, `get_passage`, `find_similar` и `filter` через stdio и Streamable HTTP. Для похожих статей нужен векторный индекс. Поддержка векторных запросов зависит от запущенного E5.
+
+```bash
+sbt 'mcp/stageMcp'
+java @mcp/target/mcp-launch.args stdio 8080
+java @mcp/target/mcp-launch.args http 8080 8081
+```
+
+Для stdio задайте клиенту команду `java` и аргументы `@/абсолютный/путь/к/mcp/target/mcp-launch.args`, `stdio`, `8080`. Для HTTP укажите `http://127.0.0.1:8081/mcp`. Сервер HTTP принимает JSON-RPC на loopback. Выдача ограничена 16 КиБ полезного ответа, сокращённые списки отмечаются полем `truncated`. [Спецификация MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)

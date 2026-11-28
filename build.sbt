@@ -4,7 +4,7 @@ ThisBuild / version := "0.1.0-SNAPSHOT"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-release:21")
 
 lazy val root = project.in(file("."))
-  .aggregate(scraper, core, cli, evaluation, api, inference, webClient)
+  .aggregate(scraper, core, cli, evaluation, api, inference, webClient, mcp)
   .settings(name := "habr-search", publish / skip := true)
 
 lazy val scraper = project.in(file("scraper"))
@@ -91,4 +91,22 @@ lazy val webClient = project.in(file("web-client"))
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= (_.withSourceMap(false)),
     libraryDependencies += "org.scala-js" %%% "scalajs-dom" % "2.8.0"
+  )
+
+lazy val stageMcp = taskKey[File]("Write a Java argument file for the MCP stdio launcher")
+
+lazy val mcp = project.in(file("mcp"))
+  .settings(
+    name := "habr-search-mcp",
+    libraryDependencies += "io.circe" %% "circe-parser" % "0.14.15",
+    stageMcp := {
+      val entries = (Runtime / fullClasspath).value.map(_.data.getAbsolutePath)
+      val quote = 34.toChar.toString
+      val slash = 92.toChar.toString
+      val classpath = entries.mkString(java.io.File.pathSeparator).replace(slash, slash + slash).replace(quote, slash + quote)
+      val targetFile = target.value / "mcp-launch.args"
+      IO.writeLines(targetFile, Seq("-cp", quote + classpath + quote, "habrsearch.mcp.bridge"))
+      streams.value.log.info(targetFile.getAbsolutePath)
+      targetFile
+    }
   )
