@@ -51,8 +51,30 @@ object Evaluation:
         write(output, new Random(42).shuffle(candidates))
       case "score" :: queries :: qrels :: file :: Nil =>
         println(report(read[QuerySpec](queries), read[Judgment](qrels), read[Run](file))("splits").asJson.spaces2)
+      case "compare" :: queries :: qrels :: baseline :: candidate :: split :: Nil =>
+        val specs = read[QuerySpec](queries)
+        val judgments = read[Judgment](qrels)
+        val before = read[Run](baseline)
+        val after = read[Run](candidate)
+        report(specs, judgments, before)
+        report(specs, judgments, after)
+        require(specs.exists(_.split == split), s"Неизвестная выборка $split")
+        val ids = specs.filter(_.split == split).map(_.id).toSet
+        val byQuery = judgmentsByQuery(judgments)
+        def perQuery(rows: Vector[Run]): Map[String, Double] =
+          rows.filter(run => ids(run.query_id)).flatMap { run =>
+            judgedTop(run, byQuery.getOrElse(run.query_id, Map.empty)).flatMap(ndcg10)
+              .map(run.query_id -> _)
+          }.toMap
+        val baselineScores = perQuery(before)
+        val candidateScores = perQuery(after)
+        val paired = (baselineScores.keySet intersect candidateScores.keySet).toVector.sorted
+        val result = PairedBootstrap.compare(paired.map(id => candidateScores(id) - baselineScores(id)))
+        println(io.circe.Json.obj("split" -> split.asJson, "queries_in_split" -> ids.size.asJson,
+          "baseline_ndcg_queries" -> baselineScores.size.asJson, "candidate_ndcg_queries" -> candidateScores.size.asJson,
+          "paired_queries" -> paired.size.asJson, "paired_ndcg_at_10" -> result.asJson).spaces2)
       case _ => throw new IllegalArgumentException(
-        "Команды: agent-run <порт> <задания> <выход>; agent-summary <прогон>; run <индекс> <запросы> <выход> [режим]; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>"
+        "Команды: agent-run <порт> <задания> <выход>; agent-summary <прогон>; run <индекс> <запросы> <выход> [режим]; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>; compare <запросы> <оценки> <baseline> <candidate> <split>"
       )
     catch
       case NonFatal(error) =>
@@ -66,8 +88,9 @@ object Evaluation:
     require(judgments.forall(j => j.grade >= 0 && j.grade <= 2), "Оценки должны быть 0, 1 или 2")
     require(judgments.map(j => (j.query_id, j.article_id)).distinct.size == judgments.size,
       "Для каждой пары запрос–статья нужна одна итоговая оценка")
-    val byQuery = judgments.groupMap(_.query_id)(j => j.article_id -> j.grade).view.mapValues(_.toMap).toMap
+    val byQuery = judgmentsByQuery(judgments)
     require(runs.nonEmpty && runs.forall(run => specs.contains(run.query_id)), "Прогон содержит неизвестный запрос")
+    require(runs.map(_.query_id).distinct.size == runs.size, "Прогон содержит повторный запрос")
     def grouped(key: QuerySpec => String): Map[String, Metrics] =
       runs.groupBy(run => key(specs(run.query_id))).view.mapValues(rows => score(rows, byQuery)).toMap
     Map("splits" -> grouped(_.split), "classes" -> grouped(_.category),
@@ -97,16 +120,13 @@ object Evaluation:
 
   private def score(rows: Vector[Run], byQuery: Map[String, Map[String, Int]]): Metrics =
     val annotated = rows.map(run => run -> byQuery.getOrElse(run.query_id, Map.empty[String, Int]))
-    val judged = annotated.collect {
-      case (run, grades) if grades.nonEmpty && run.docs.take(10).forall(grades.contains) =>
-        (run.docs.take(10).map(grades), grades.values.toVector.sorted.reverse.take(10))
-    }
+    val judged = annotated.flatMap(judgedTop)
     val precision = judged.map((top, _) => top.count(_ == 2) / 10.0)
     val reciprocal = judged.map { (top, _) =>
       val first = top.indexOf(2)
       if first < 0 then 0.0 else 1.0 / (first + 1)
     }
-    val ndcg = judged.collect { case (top, ideal) if dcg(ideal) > 0 => dcg(top) / dcg(ideal) }
+    val ndcg = judged.flatMap(ndcg10)
     val recall = annotated.flatMap { (run, grades) =>
       val relevant = grades.collect { case (id, 2) => id }.toSet
       Option.when(relevant.nonEmpty)(run.docs.take(50).distinct.count(relevant.contains).toDouble / relevant.size)
@@ -115,6 +135,19 @@ object Evaluation:
     def quantile(p: Double): Double = latency(math.ceil(p * latency.size).toInt - 1)
     Metrics(rows.size, judged.size, average(precision), average(reciprocal), average(ndcg), ndcg.size,
       average(recall), recall.size, quantile(0.50), quantile(0.95))
+
+  private def judgmentsByQuery(judgments: Vector[Judgment]): Map[String, Map[String, Int]] =
+    judgments.groupMap(_.query_id)(j => j.article_id -> j.grade).view.mapValues(_.toMap).toMap
+
+  private def judgedTop(run: Run, grades: Map[String, Int]): Option[(Vector[Int], Vector[Int])] =
+    val top = run.docs.take(10)
+    Option.when(grades.nonEmpty && top.forall(grades.contains))(
+      (top.map(grades), grades.values.toVector.sorted.reverse.take(10)))
+
+  private def ndcg10(ranking: (Vector[Int], Vector[Int])): Option[Double] =
+    val (top, ideal) = ranking
+    val best = dcg(ideal)
+    Option.when(best > 0)(dcg(top) / best)
 
   private def dcg(grades: Vector[Int]): Double =
     grades.zipWithIndex.map((grade, offset) => (math.pow(2, grade) - 1) / (math.log(offset + 2) / math.log(2))).sum
