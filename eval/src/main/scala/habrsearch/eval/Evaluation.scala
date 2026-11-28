@@ -27,6 +27,9 @@ object Evaluation:
     try args match
       case "agent-run" :: port :: cases :: output :: Nil => AgentEvaluation.run(port.toInt, cases, output)
       case "agent-summary" :: file :: Nil => AgentEvaluation.summarize(file)
+      case "agreement" :: manual :: machine :: Nil => RelevanceJudge.agreement(manual, machine)
+      case "judge" :: index :: queries :: pool :: port :: model :: output :: Nil =>
+        RelevanceJudge.run(index, queries, pool, port.toInt, model, output)
       case "run" :: index :: queries :: output :: modes if modes.size <= 1 =>
         val mode = SearchMode.parse(modes.headOption.getOrElse("bm25"))
         val specs = read[QuerySpec](queries)
@@ -74,7 +77,7 @@ object Evaluation:
           "baseline_ndcg_queries" -> baselineScores.size.asJson, "candidate_ndcg_queries" -> candidateScores.size.asJson,
           "paired_queries" -> paired.size.asJson, "paired_ndcg_at_10" -> result.asJson).spaces2)
       case _ => throw new IllegalArgumentException(
-        "Команды: agent-run <порт> <задания> <выход>; agent-summary <прогон>; run <индекс> <запросы> <выход> [режим]; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>; compare <запросы> <оценки> <baseline> <candidate> <split>"
+        "Команды: agreement <ручные оценки> <оценки модели>; judge <индекс> <запросы> <пул> <порт> <модель> <выход>; agent-run <порт> <задания> <выход>; agent-summary <прогон>; run <индекс> <запросы> <выход> [режим]; pool <выход> <прогон...>; score <запросы> <оценки> <прогон>; compare <запросы> <оценки> <baseline> <candidate> <split>"
       )
     catch
       case NonFatal(error) =>
