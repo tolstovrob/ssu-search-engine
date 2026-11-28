@@ -39,14 +39,16 @@ private[core] object SemanticSearch:
         throw new EmbeddingUnavailable("Запрос к E5 прерван", issue)
       case NonFatal(issue) => throw new EmbeddingUnavailable("Локальная модель E5 недоступна", issue)
 
-  def fuse(lexical: Vector[SearchHit], semantic: Vector[SearchHit], limit: Int): Vector[SearchHit] =
+  def fuse(
+      lexical: Vector[SearchHit], semantic: Vector[SearchHit], limit: Int, weights: (Int, Int) = (1, 1)
+  ): Vector[SearchHit] =
     val words = lexical.zipWithIndex.map((hit, i) => hit.id -> (hit, i + 1)).toMap
     val meaning = semantic.zipWithIndex.map((hit, i) => hit.id -> (hit, i + 1)).toMap
     (words.keySet ++ meaning.keySet).iterator.map { id =>
       val word = words.get(id)
       val vector = meaning.get(id)
-      val score = (word.iterator.map(pair => 1.0 / (60 + pair._2)).sum +
-        vector.iterator.map(pair => 1.0 / (60 + pair._2)).sum).toFloat
+      val score = (word.iterator.map(pair => weights._1.toDouble / (60 + pair._2)).sum +
+        vector.iterator.map(pair => weights._2.toDouble / (60 + pair._2)).sum).toFloat
       val hit = vector.orElse(word).get._1
       hit.copy(score = score, ranking = Some(Ranking(word.map(_._2), vector.map(_._2), vector.map(_._1.score))))
     }.toVector.sortBy(hit => (-hit.score, hit.id)).take(limit)

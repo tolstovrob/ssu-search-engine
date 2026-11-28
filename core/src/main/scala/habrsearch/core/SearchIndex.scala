@@ -98,7 +98,7 @@ final class SearchIndex private (
   ): SearchResponse =
     require(text.length <= 512, "Запрос длиннее 512 символов")
     require(limit >= 1 && limit <= 100, "Лимит должен быть от 1 до 100")
-    if !filterOnly && (mode == SearchMode.VectorSearch || mode == SearchMode.Hybrid) then
+    if !filterOnly && (mode == SearchMode.VectorSearch || mode.fusionWeights.nonEmpty) then
       semantic(text.trim, limit, filters, withFacets, mode)
     else lexical(text, limit, withFacets, filters, filterOnly, mode)
 
@@ -116,13 +116,14 @@ final class SearchIndex private (
     if text.isEmpty then return SearchResponse(Vector.empty, Map.empty, facet_scope = "candidates")
     val candidates = try vectorHits(text, filters)
     catch
-      case issue: EmbeddingUnavailable if mode == SearchMode.Hybrid =>
+      case issue: EmbeddingUnavailable if mode.fusionWeights.nonEmpty =>
         return lexical(text, limit, withFacets, filters, false, SearchMode.Baseline)
           .copy(fallback = Some(s"BM25: ${issue.getMessage}"))
     val words =
-      if mode == SearchMode.Hybrid then lexical(text, 100, false, filters, false, SearchMode.Baseline).hits
+      if mode.fusionWeights.nonEmpty then lexical(text, 100, false, filters, false, SearchMode.Baseline).hits
       else Vector.empty
-    val hits = if mode == SearchMode.Hybrid then SemanticSearch.fuse(words, candidates, limit) else candidates.take(limit)
+    val hits = mode.fusionWeights.fold(candidates.take(limit))(weights =>
+      SemanticSearch.fuse(words, candidates, limit, weights))
     val facets = if withFacets then candidateFacets((words ++ candidates).map(_.id).distinct) else Map.empty
     SearchResponse(hits, facets, facet_scope = "candidates")
 
@@ -222,7 +223,7 @@ final class SearchIndex private (
       text: String, id: String, filters: SearchFilters = SearchFilters(), mode: SearchMode = SearchMode.Baseline
   ): Option[String] =
     require(text.length <= 512, "Запрос длиннее 512 символов")
-    if mode == SearchMode.VectorSearch || mode == SearchMode.Hybrid then
+    if mode == SearchMode.VectorSearch || mode.fusionWeights.nonEmpty then
       val results = search(text, 100, filters = filters, mode = mode)
       return results.hits.find(_.id == id).map { hit =>
         val detail = hit.ranking.map(value =>

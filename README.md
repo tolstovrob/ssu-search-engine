@@ -207,3 +207,14 @@ sbt 'evaluation/run run data/pilot/index-vector configs/eval-queries.jsonl runs/
 ### Похожие статьи
 
 Кнопка «Похожие» на карточке и `GET /v1/documents/{id}/similar?limit=5` доступны с векторным индексом. За представление исходной статьи берётся её первый сохранённый чанк. Lucene исключает исходную статью из поиска по векторам и возвращает максимум один результат на статью. В выдаче можно открыть фрагмент, по которому найдено совпадение. Поиск использует сохранённые векторы и работает без запущенного сервиса E5.
+
+### Сравнение весов RRF
+
+Режимы `hybrid-2-1` и `hybrid-1-2` используют веса BM25 и E5 соответственно. Обычный `hybrid` сохраняет веса 1:1. Для сравнения используйте один индекс и один набор запросов. BM25 и `vector` служат крайними точками 1:0 и 0:1.
+
+```bash
+sbt 'evaluation/run run data/corpus/index-vector configs/eval-queries.jsonl runs/corpus-hybrid-2-1.jsonl hybrid-2-1'
+sbt 'evaluation/run run data/corpus/index-vector configs/eval-queries.jsonl runs/corpus-hybrid-1-2.jsonl hybrid-1-2'
+```
+
+Выбор веса выполняется по размеченным dev-запросам. До выбора браузер использует 1:1.
